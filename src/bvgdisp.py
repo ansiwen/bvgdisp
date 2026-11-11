@@ -39,9 +39,9 @@ _DEST_SCROLL_DELAY = const(5)
 _BLINK_DELAY_MS = const(600)
 _FETCH_DELAY = const(10)
 _FETCH_TIMEOUT = const(20)
-# without new data for this long, log it and show _NO_DATA_MSG in the ticker
+# without new data for this long, log it and show _NO_DATA_MSGS in the ticker
 _NO_DATA_MS = const(5 * 60 * 1000)
-_NO_DATA_MSG = "No connection *** "
+_NO_DATA_MSGS = {"de": "Keine Verbindung *** ", "en": "No connection *** "}
 _RENDER_CYCLE_MS = const(1000)
 _WARN_DURATION_MS = const(45 * 1000)
 _WARN_PAUSE_MS = const(30 * 1000)
@@ -1100,6 +1100,10 @@ def find_bytes(buf: ptr8, start: int, end: int, pat: ptr8, pat_len: int) -> int:
         i += 1
     return -1
 
+def language():
+    """Return the LANGUAGE setting, "de" or "en"."""
+    return "en" if settings.get("LANGUAGE") == "en" else "de"
+
 def make_request():
     """Return the departures request for http_get(), from the settings:
     (host, port, ssl, request head, request tail)"""
@@ -1117,7 +1121,7 @@ def make_request():
         hostname, port = host.split(":", 1)
         port = int(port)
     # pretty=false: whitespace would take up room in _recv_buf
-    query = "results=14&duration=60&pretty=false&sparse=true&language=de"
+    query = "results=14&duration=60&pretty=false&sparse=true&language=" + language()
     for product in ("bus", "tram", "subway", "regional", "suburban", "ferry", "express"):
         if not settings.get("SHOW_" + product.upper()):
             query += "&" + product + "=false"
@@ -1215,7 +1219,7 @@ async def data_fetch_task():
     request_version = -1  # the settings.version() request was made for
     last_ok = time.ticks_ms()  # of the last fetch that brought data
     last_err = None
-    no_data = False  # _NO_DATA_MSG is shown
+    no_data = False  # the no data message is shown
     wifi_wait = 0  # fetch rounds before the next reconnect attempt
     while True:
         _beats[_B_FETCH] = time.ticks_ms()
@@ -1244,7 +1248,7 @@ async def data_fetch_task():
                 if await asyncio.wait_for(fetch(request, when), _FETCH_TIMEOUT):
                     continue
                 last_ok = time.ticks_ms()
-                no_data = False  # fetch() replaced _NO_DATA_MSG
+                no_data = False  # fetch() replaced the no data message
         except asyncio.TimeoutError:
             last_err = "timeout"
             print("fetch timed out")
@@ -1256,7 +1260,7 @@ async def data_fetch_task():
             no_data = True
             crashlog.write("=== uptime %ds: no data for %d s, last error: %s\n" % (
                 time.ticks_ms() // 1000, _NO_DATA_MS // 1000, last_err))
-            set_warn_msg(_NO_DATA_MSG)
+            set_warn_msg(_NO_DATA_MSGS[language()])
 
         if __debug__:
             print("memfree:", gc.mem_free())

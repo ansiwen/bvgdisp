@@ -43,7 +43,8 @@
         input[type="text"],
         input[type="password"],
         input[type="number"],
-        input[type="time"] {
+        input[type="time"],
+        select {
             width: 100%;
             padding: 10px;
             border: 1px solid #ddd;
@@ -53,7 +54,8 @@
         input[type="text"]:focus,
         input[type="password"]:focus,
         input[type="number"]:focus,
-        input[type="time"]:focus {
+        input[type="time"]:focus,
+        select:focus {
             outline: none;
             border-color: #4CAF50;
         }
@@ -282,6 +284,15 @@
                     <label for="walk-delay">Walk Delay (minutes)</label>
                     <input type="number" id="walk-delay" name="WALK_DELAY" min="0" step="1" required>
                     <div class="small-text">Time in minutes to walk to the station</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="language">Language</label>
+                    <select id="language" name="LANGUAGE">
+                        <option value="de">Deutsch</option>
+                        <option value="en">English</option>
+                    </select>
+                    <div class="small-text">Of the warnings and messages on the display</div>
                 </div>
 
                 <h2 style="margin-top: 20px;">Night Dimming</h2>
@@ -600,6 +611,7 @@
                 document.getElementById('station-id').value = settings.STATION_ID || '900100003';
                 document.getElementById('selected-station-id').textContent = settings.STATION_ID || 'None';
                 document.getElementById('walk-delay').value = settings.WALK_DELAY || 0;
+                document.getElementById('language').value = settings.LANGUAGE === 'en' ? 'en' : 'de';
                 document.getElementById('show-bus').checked = settings.SHOW_BUS !== false;
                 document.getElementById('show-tram').checked = settings.SHOW_TRAM !== false;
                 document.getElementById('show-subway').checked = settings.SHOW_SUBWAY !== false;
@@ -729,6 +741,7 @@
                 STATION_ID: parseInt(document.getElementById('station-id').value),
                 FILTERED: filtered,
                 WALK_DELAY: parseInt(document.getElementById('walk-delay').value),
+                LANGUAGE: document.getElementById('language').value,
                 SHOW_BUS: document.getElementById('show-bus').checked,
                 SHOW_TRAM: document.getElementById('show-tram').checked,
                 SHOW_SUBWAY: document.getElementById('show-subway').checked,

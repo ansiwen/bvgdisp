@@ -145,6 +145,7 @@ Settings available:
 - **Station Search** - Search and select your departure station
 - **Filtered Lines** - Hide specific lines (e.g., U5, S8)
 - **Walk Delay** - Time in minutes to walk to the station (hides departures you can't catch)
+- **Language** - German or English, for the warnings and the device's own messages on the display
 - **Destination Offset** - Pixel offset for destination text alignment
 - **Transport Types** - Enable/disable Bus, Tram, U-Bahn, S-Bahn, Regional, Express, Ferry
 - **Colored Display** - Show transport type colors
@@ -162,6 +163,7 @@ Settings are stored in `/settings.json` on the device. Default values:
   "STATION_ID": 900100003,
   "FILTERED": [],
   "WALK_DELAY": 0,
+  "LANGUAGE": "de",
   "COLORED": true,
   "SUBWAY_COLORS": true,
   "SHOW_BUS": true,

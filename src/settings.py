@@ -11,6 +11,7 @@ DEFAULT_SETTINGS = {
     "API_URL": "http://vbb.a6n.de",
     "FILTERED": [],
     "WALK_DELAY": 0,
+    "LANGUAGE": "de",  # of the API's texts and the device's own messages
     "COLORED": True,
     "SUBWAY_COLORS": True,
     "STATION_ID": 900100003,
