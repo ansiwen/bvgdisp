@@ -39,6 +39,9 @@ _DEST_SCROLL_DELAY = const(5)
 _BLINK_DELAY_MS = const(600)
 _FETCH_DELAY = const(10)
 _FETCH_TIMEOUT = const(20)
+_WIFI_PM = const(0xA11140)  # WiFi power saving off, for some slow APs
+# failed reconnects before the WiFi chip is powered off and on again
+_WIFI_RECONNECTS = const(3)
 # without new data for this long, log it and show _NO_DATA_MSGS in the ticker
 _NO_DATA_MS = const(5 * 60 * 1000)
 _NO_DATA_MSGS = {"de": "Keine Verbindung *** ", "en": "No connection *** "}
@@ -227,7 +230,7 @@ def network_connect(SSID, PSK):
         while not _wlan.active():
             _wlan.active(True)
         console(f"connecting to {SSID}...", clear=True)
-        _wlan.config(pm=0xA11140)  # Turn WiFi power saving off for some slow APs
+        _wlan.config(pm=_WIFI_PM)
         _wlan.connect(SSID, PSK)
 
         for _ in range(10):
@@ -1221,6 +1224,7 @@ async def data_fetch_task():
     last_err = None
     no_data = False  # the no data message is shown
     wifi_wait = 0  # fetch rounds before the next reconnect attempt
+    wifi_tries = 0  # reconnects since the WiFi was lost
     while True:
         _beats[_B_FETCH] = time.ticks_ms()
         try:
@@ -1229,11 +1233,26 @@ async def data_fetch_task():
                 if wifi_wait > 0:
                     wifi_wait -= 1
                 else:
-                    print("WiFi lost, reconnecting:", last_err)
-                    _wlan.disconnect()
+                    if wifi_tries and wifi_tries % _WIFI_RECONNECTS == 0:
+                        if wifi_tries == _WIFI_RECONNECTS:  # once per outage
+                            crashlog.write("=== uptime %ds: WiFi chip power cycled, %s\n" % (
+                                time.ticks_ms() // 1000, last_err))
+                        print("WiFi still lost, power cycling the chip")
+                        # active(False) would keep the chip powered and running
+                        _wlan.deinit()
+                        _wlan.active(True)  # loads the chip's firmware again
+                        _wlan.config(pm=_WIFI_PM)  # reset by the power cycle
+                    else:
+                        if wifi_tries == 0:  # once per outage
+                            crashlog.write("=== uptime %ds: WiFi lost, reconnecting, %s\n" % (
+                                time.ticks_ms() // 1000, last_err))
+                        print("WiFi lost, reconnecting:", last_err)
+                        _wlan.disconnect()
                     _wlan.connect(settings.get("WIFI_SSID"), settings.get("WIFI_PASSWORD"))
+                    wifi_tries += 1
                     wifi_wait = 3  # connecting takes a few seconds
             else:
+                wifi_tries = 0
                 await _safe_to_fetch.wait()
                 gc.collect()
                 # built only when the settings change, not for every fetch
