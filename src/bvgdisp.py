@@ -39,6 +39,9 @@ _DEST_SCROLL_DELAY = const(5)
 _BLINK_DELAY_MS = const(600)
 _FETCH_DELAY = const(10)
 _FETCH_TIMEOUT = const(20)
+# without new data for this long, log it and show _NO_DATA_MSG in the ticker
+_NO_DATA_MS = const(5 * 60 * 1000)
+_NO_DATA_MSG = "No connection *** "
 _RENDER_CYCLE_MS = const(1000)
 _WARN_DURATION_MS = const(45 * 1000)
 _WARN_PAUSE_MS = const(30 * 1000)
@@ -1187,8 +1190,7 @@ async def data_fetch_task():
             raise ValueError("incomplete response headers")
         status = http_status(hdr_end)
         if status != 200:
-            print("fetch failed:", status)
-            return False
+            raise ValueError("HTTP status %d" % status)
         if set_clock(http_header(b"\r\ndate:", hdr_end)):
             return True
 
@@ -1211,26 +1213,50 @@ async def data_fetch_task():
 
     request = None
     request_version = -1  # the settings.version() request was made for
+    last_ok = time.ticks_ms()  # of the last fetch that brought data
+    last_err = None
+    no_data = False  # _NO_DATA_MSG is shown
+    wifi_wait = 0  # fetch rounds before the next reconnect attempt
     while True:
         _beats[_B_FETCH] = time.ticks_ms()
         try:
-            await _safe_to_fetch.wait()
-            gc.collect()
-            # built only when the settings change, not for every fetch
-            if request_version != settings.version():
-                request = make_request()
-                request_version = settings.version()
-            when = None
-            if _time_set:
-                when = time.time() + int(settings.get("WALK_DELAY")) * 60
-            # http_get() has no timeout: without this, a server or link that
-            # stops responding mid-request would hang the fetch task forever
-            if await asyncio.wait_for(fetch(request, when), _FETCH_TIMEOUT):
-                continue
+            if not _wlan.isconnected():
+                last_err = "WiFi status %d" % _wlan.status()
+                if wifi_wait > 0:
+                    wifi_wait -= 1
+                else:
+                    print("WiFi lost, reconnecting:", last_err)
+                    _wlan.disconnect()
+                    _wlan.connect(settings.get("WIFI_SSID"), settings.get("WIFI_PASSWORD"))
+                    wifi_wait = 3  # connecting takes a few seconds
+            else:
+                await _safe_to_fetch.wait()
+                gc.collect()
+                # built only when the settings change, not for every fetch
+                if request_version != settings.version():
+                    request = make_request()
+                    request_version = settings.version()
+                when = None
+                if _time_set:
+                    when = time.time() + int(settings.get("WALK_DELAY")) * 60
+                # http_get() has no timeout: without this, a server or link that
+                # stops responding mid-request would hang the fetch task forever
+                if await asyncio.wait_for(fetch(request, when), _FETCH_TIMEOUT):
+                    continue
+                last_ok = time.ticks_ms()
+                no_data = False  # fetch() replaced _NO_DATA_MSG
         except asyncio.TimeoutError:
+            last_err = "timeout"
             print("fetch timed out")
         except Exception as e:
+            last_err = repr(e)
             crashlog.print_error("Fetch task failed", e)
+
+        if not no_data and time.ticks_diff(time.ticks_ms(), last_ok) > _NO_DATA_MS:
+            no_data = True
+            crashlog.write("=== uptime %ds: no data for %d s, last error: %s\n" % (
+                time.ticks_ms() // 1000, _NO_DATA_MS // 1000, last_err))
+            set_warn_msg(_NO_DATA_MSG)
 
         if __debug__:
             print("memfree:", gc.mem_free())
