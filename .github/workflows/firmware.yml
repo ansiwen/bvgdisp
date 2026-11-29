@@ -8,7 +8,11 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     permissions:
-      contents: write   # to attach the uf2 to a release on tags
+      contents: write   # to attach the uf2 to a release on tags and master-latest
+    # builds of master one after the other, so that an older one can't
+    # replace a newer one in master-latest
+    concurrency:
+      group: firmware-${{ github.ref == 'refs/heads/master' && 'master' || github.run_id }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,3 +46,23 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
           gh release upload "$GITHUB_REF_NAME" firmware/dist/*.uf2 --clobber
+
+      # a fixed download of the latest build of master, like the container
+      # image's latest: .../releases/download/master-latest/<name>.uf2. As a
+      # prerelease it never becomes the repository's "Latest" release.
+      - name: Update the master-latest prerelease
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # a lightweight tag: git describe, the REPL banner's version, ignores
+          # it. Pushed with this token, it starts no other workflow.
+          git tag -f master-latest
+          git push -f origin refs/tags/master-latest
+          notes="Firmware of the latest commit on master: $(git log -1 --format='%h %s (%cs)'). Built by CI on every push to master; not a release."
+          if gh release view master-latest >/dev/null 2>&1; then
+            gh release edit master-latest --prerelease --notes "$notes"
+          else
+            gh release create master-latest --prerelease --title "Latest master build" --notes "$notes"
+          fi
+          gh release upload master-latest firmware/dist/*.uf2 --clobber
