@@ -25,6 +25,11 @@ DEFAULT_SETTINGS = {
     "NIGHT_START": "22:00",
     "NIGHT_END": "06:00",
     "NIGHT_DIMMING": 3,
+    # seconds between two requests to the API
+    "FETCH_DELAY": 10,
+    # seconds added to the time left before it's floored to minutes: with
+    # 45, 0-14 s shows "now", 15-74 s 1', 75 s 2'
+    "ETA_CORRECTION": 45,
     "PASSWORD_SALT": "e1b917a40fb57d7ee8feb37a626d7ddd",
     "PASSWORD_HASH": "5ab4742e8e8b4cdd1b9df66879fdad290f09a45e5a8de6ce00d5e72eb4bc8048",
 }
@@ -71,6 +76,17 @@ def get(key=None):
     if key is None:
         return _settings.copy()
     return _settings.get(key, DEFAULT_SETTINGS.get(key))
+
+
+def get_int(key, lo, hi):
+    """Get a setting as an int from lo to hi. The web UI can store null or
+    a wrong type: then it's the default, so this never raises."""
+    v = get(key)
+    try:
+        v = int(v)
+    except (TypeError, ValueError, OverflowError):
+        v = DEFAULT_SETTINGS[key]
+    return min(max(v, lo), hi)
 
 
 def set(key_or_dict, value=None):

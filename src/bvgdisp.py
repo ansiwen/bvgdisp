@@ -37,11 +37,16 @@ _FRAME_STATS_N = const(300)
 _SPWM_SYNC = const(2)
 _DEST_SCROLL_DELAY = const(5)
 _BLINK_DELAY_MS = const(600)
-_FETCH_DELAY = const(10)
+# FETCH_DELAY, the seconds between two fetches, is a setting
+_FETCH_DELAY_MIN = const(5)
+_FETCH_DELAY_MAX = const(600)
 _FETCH_TIMEOUT = const(20)
 _WIFI_PM = const(0xA11140)  # WiFi power saving off, for some slow APs
 # failed reconnects before the WiFi chip is powered off and on again
 _WIFI_RECONNECTS = const(3)
+# while the WiFi is down, a round of the fetch task takes this long instead
+# of FETCH_DELAY: wifi_wait counts these rounds
+_WIFI_ROUND_S = const(10)
 # without new data for this long, log it and show _NO_DATA_MSGS in the ticker
 _NO_DATA_MS = const(5 * 60 * 1000)
 _NO_DATA_MSGS = {"de": "Keine Verbindung *** ", "en": "No connection *** "}
@@ -68,9 +73,9 @@ _FRAME_DELAY_MS = const(1000//_FRAME_RATE)
 _DEST_SCROLL_INIT = const(-_FRAME_RATE*_DEST_SCROLL_DELAY)
 _WARN_CYCLE_MS = const(_WARN_DURATION_MS+_WARN_PAUSE_MS)
 _LINE_MIN_WIDTH = const(13)
-# seconds added before flooring the ETA to minutes, so it rounds up from
-# 15 s past a full minute: 0-14 s shows "now", 15-74 s 1', 75 s 2'
-_ETA_ROUND_S = const(45)
+# ETA_CORRECTION, the seconds added before flooring the ETA to minutes, is a
+# setting: with 45, it rounds up from 15 s past a full minute
+_ETA_CORRECTION_MAX = const(59)
 
 # Reset the device when the program crashes. Set to False for debugging,
 # to keep the device stopped at the REPL after the backtrace.
@@ -93,7 +98,8 @@ _B_FETCH = const(2)
 _B_NIGHT = const(3)
 _BEAT_NAMES = ("display", "render", "fetch", "night time")
 # longest legit gap: a display frame; a render cycle; waiting for the render
-# cycle + gc + _FETCH_TIMEOUT + _FETCH_DELAY; the sleep to the next minute
+# cycle + gc + _FETCH_TIMEOUT + 1 s of the sleep between fetches; the sleep
+# to the next minute
 _BEAT_LIMITS_MS = (5000, 10000, 40000, 100000)
 
 _rtc = machine.RTC()
@@ -937,6 +943,7 @@ async def render_task():
             data = _dep_data
             now = time.time()
             walk_delay = settings.get("WALK_DELAY") * 60
+            eta_correction = settings.get_int("ETA_CORRECTION", 0, _ETA_CORRECTION_MAX)
             new_colored = settings.get("COLORED")
             new_sub_colors = settings.get("SUBWAY_COLORS")
             force_update = (new_colored != colored or new_sub_colors != sub_colors
@@ -955,7 +962,7 @@ async def render_task():
                 if i >= _n_textlines:
                     break
 
-                eta_n = when - now + _ETA_ROUND_S
+                eta_n = when - now + eta_correction
                 if eta_n < walk_delay:
                     continue
 
@@ -1185,7 +1192,7 @@ def http_header(name, hdr_end):
     return str(memoryview(buf)[i:end], "ascii")
 
 async def data_fetch_task():
-    """Fetches data every 10 seconds"""
+    """Fetches data every FETCH_DELAY seconds"""
     print("fetch task started")
 
     async def fetch(request, when):
@@ -1283,7 +1290,16 @@ async def data_fetch_task():
 
         if __debug__:
             print("memfree:", gc.mem_free())
-        await asyncio.sleep(_FETCH_DELAY)
+        # FETCH_DELAY seconds, or _WIFI_ROUND_S while the WiFi is down, in
+        # steps of 1 s: each step is a heartbeat, so the watchdog's limit holds
+        # for any delay, a new delay from the web UI applies right away, and a
+        # lost WiFi ends a long delay. get_int() can't raise out of the task.
+        start = time.ticks_ms()
+        while time.ticks_diff(time.ticks_ms(), start) < 1000 * (
+                settings.get_int("FETCH_DELAY", _FETCH_DELAY_MIN, _FETCH_DELAY_MAX)
+                if _wlan.isconnected() else _WIFI_ROUND_S):
+            _beats[_B_FETCH] = time.ticks_ms()
+            await asyncio.sleep(1)
 
 
 async def check_night_time_task():

@@ -259,8 +259,10 @@
                 </div>
 
                 <div class="form-group">
-                    <label for="api-url">API URL</label>
-                    <input type="text" id="api-url" name="API_URL" required>
+                    <label for="api-preset">API</label>
+                    <select id="api-preset"></select>
+                    <input type="text" id="api-url" name="API_URL" placeholder="http://host:port" required style="margin-top: 5px;">
+                    <div class="small-text" id="api-hint"></div>
                 </div>
 
                 <div class="form-group">
@@ -293,6 +295,18 @@
                         <option value="en">English</option>
                     </select>
                     <div class="small-text">Of the warnings and messages on the display</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="fetch-delay">Update Interval (seconds)</label>
+                    <input type="number" id="fetch-delay" name="FETCH_DELAY" min="5" max="600" step="1" required>
+                    <div class="small-text">How often the departures are fetched from the API (5-600)</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="eta-correction">ETA Correction (seconds)</label>
+                    <input type="number" id="eta-correction" name="ETA_CORRECTION" min="0" max="59" step="1" required>
+                    <div class="small-text">Added to the time left before it's rounded down to minutes (0-59). With 45, a departure in less than 15 s shows as now, in 15-74 s as 1'</div>
                 </div>
 
                 <h2 style="margin-top: 20px;">Night Dimming</h2>
@@ -607,11 +621,14 @@
                 document.getElementById('wifi-ssid').value = settings.WIFI_SSID || '';
                 document.getElementById('wifi-password').value = settings.WIFI_PASSWORD || '';
                 // Only used if API_URL is empty: the device's default, from settings.py
-                document.getElementById('api-url').value = settings.API_URL || 'http://vbb.a6n.de';
+                setApiUrl(settings.API_URL || 'http://vbb.a6n.de');
                 document.getElementById('station-id').value = settings.STATION_ID || '900100003';
                 document.getElementById('selected-station-id').textContent = settings.STATION_ID || 'None';
                 document.getElementById('walk-delay').value = settings.WALK_DELAY || 0;
                 document.getElementById('language').value = settings.LANGUAGE === 'en' ? 'en' : 'de';
+                // the defaults as in settings.py, also for a stored null
+                document.getElementById('fetch-delay').value = settings.FETCH_DELAY ?? 10;
+                document.getElementById('eta-correction').value = settings.ETA_CORRECTION ?? 45;
                 document.getElementById('show-bus').checked = settings.SHOW_BUS !== false;
                 document.getElementById('show-tram').checked = settings.SHOW_TRAM !== false;
                 document.getElementById('show-subway').checked = settings.SHOW_SUBWAY !== false;
@@ -634,6 +651,55 @@
                 showMessage('Failed to load settings: ' + error.message, 'error');
             }
         }
+
+        // The API pull-down. #api-url holds the value that's saved: a preset
+        // fills it and hides it, "Custom..." shows it for any other URL. KVV
+        // is an efa-proxy (efa-proxy/ in the repository).
+        const API_PRESETS = [
+            { name: 'VBB (Berlin, Brandenburg)', url: 'http://vbb.a6n.de' },
+            { name: 'KVV (Karlsruhe)', url: 'http://kvv.a6n.de' },
+        ];
+        const API_CUSTOM = 'custom';
+
+        function normalizeUrl(url) {
+            return url.trim().replace(/\/+$/, '');
+        }
+
+        function setApiUrl(url) {
+            const input = document.getElementById('api-url');
+            const i = API_PRESETS.findIndex(p => normalizeUrl(p.url) === normalizeUrl(url));
+            input.value = url;
+            document.getElementById('api-preset').value = i >= 0 ? String(i) : API_CUSTOM;
+            input.style.display = i >= 0 ? 'none' : '';
+            updateApiHint();
+        }
+
+        // station IDs differ between the APIs
+        function updateApiHint() {
+            const saved = normalizeUrl(currentSettings.API_URL || '');
+            const changed = saved && normalizeUrl(document.getElementById('api-url').value) !== saved;
+            document.getElementById('api-hint').textContent = changed ?
+                'Search and select the station again: the station IDs differ between APIs.' : '';
+        }
+
+        (function initApiPresets() {
+            const select = document.getElementById('api-preset');
+            API_PRESETS.forEach((p, i) => select.add(new Option(`${p.name}: ${p.url}`, String(i))));
+            select.add(new Option('Custom...', API_CUSTOM));
+            select.addEventListener('change', () => {
+                const input = document.getElementById('api-url');
+                if (select.value === API_CUSTOM) {
+                    input.style.display = '';
+                    input.focus();
+                } else {
+                    input.value = API_PRESETS[parseInt(select.value)].url;
+                    input.style.display = 'none';
+                }
+                document.getElementById('search-results').style.display = 'none';
+                updateApiHint();
+            });
+            document.getElementById('api-url').addEventListener('input', updateApiHint);
+        })();
 
         // Station search functionality
         document.getElementById('station-search').addEventListener('input', function(e) {
@@ -755,6 +821,8 @@
                 FILTERED: filtered,
                 WALK_DELAY: parseInt(document.getElementById('walk-delay').value),
                 LANGUAGE: document.getElementById('language').value,
+                FETCH_DELAY: parseInt(document.getElementById('fetch-delay').value),
+                ETA_CORRECTION: parseInt(document.getElementById('eta-correction').value),
                 SHOW_BUS: document.getElementById('show-bus').checked,
                 SHOW_TRAM: document.getElementById('show-tram').checked,
                 SHOW_SUBWAY: document.getElementById('show-subway').checked,
