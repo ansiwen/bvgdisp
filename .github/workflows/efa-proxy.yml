@@ -2,10 +2,12 @@ name: efa-proxy
 
 on:
   push:
-    # path filters don't apply to tags: each tag publishes an image
-    paths: ['efa-proxy/**', '.github/workflows/efa-proxy.yml']
+    # path filters don't apply to tags: each tag publishes an image. The
+    # Dockerfile copies only go.mod and *.go, so the docs (*.md) can't
+    # change the image and don't trigger a run.
+    paths: ['efa-proxy/**', '!efa-proxy/**.md', '.github/workflows/efa-proxy.yml']
   pull_request:
-    paths: ['efa-proxy/**', '.github/workflows/efa-proxy.yml']
+    paths: ['efa-proxy/**', '!efa-proxy/**.md', '.github/workflows/efa-proxy.yml']
 
 jobs:
   test:
