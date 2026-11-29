@@ -649,18 +649,39 @@
             searchTimeout = setTimeout(() => searchStations(query), 300);
         });
 
+        // The configured API's stop search if it has one, eg. efa-proxy,
+        // else v6.bvg.transport.rest's: eg. vbb.a6n.de has none
+        async function fetchStops(query) {
+            const q = `/stops?query=${encodeURIComponent(query)}`;
+            const api = document.getElementById('api-url').value.trim().replace(/\/+$/, '');
+            if (api) {
+                try {
+                    const response = await fetch(api + q);
+                    if (response.ok) {
+                        const data = await response.json();
+                        if (Array.isArray(data)) {
+                            return data;
+                        }
+                    }
+                } catch (error) {
+                    // unreachable, or no CORS: fall back
+                }
+            }
+            const response = await fetch('https://v6.bvg.transport.rest' + q);
+            return response.json();
+        }
+
         async function searchStations(query) {
             try {
-                // Always this API, not the configured API_URL
-                const response = await fetch(`https://v6.bvg.transport.rest/stops?query=${encodeURIComponent(query)}`);
-                const data = await response.json();
+                const data = await fetchStops(query);
 
                 // Filter and transform results
                 const stations = data
                     .filter(item => item.name && !item.id.includes('::'))
                     .map(item => {
+                        // VBB: "de:11000:900100003", efa-proxy: "7001011"
                         const parts = item.id.split(':');
-                        const stationId = parts[2];
+                        const stationId = parts.length > 2 ? parts[2] : item.id;
                         return {
                             name: item.name,
                             id: stationId,
