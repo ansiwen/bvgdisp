@@ -6,7 +6,7 @@ A real-time Berlin public transport (BVG) departure display built with a Raspber
 
 ## Features
 
-- Real-time departure information from the [BVG REST API](https://v6.bvg.transport.rest)
+- Real-time departure information from a [vbb-rest](https://github.com/derhuerst/vbb-rest) server
 - Karlsruhe (KVV) and the rest of Baden-Württemberg through [efa-proxy](efa-proxy/README.md), a small server that translates the EFA API, disruption notices included
 - Colored display with authentic U-Bahn line colors
 - Web-based configuration interface
@@ -142,7 +142,7 @@ Once connected to your WiFi, access the configuration page at `http://<device-ip
 
 Settings available:
 - **WiFi SSID / Password** - Your WiFi network credentials
-- **API URL** - BVG REST API endpoint (default: `https://v6.bvg.transport.rest`)
+- **API URL** - the departures API, eg. a vbb-rest server or efa-proxy (default: `http://vbb.a6n.de`)
 - **Station Search** - Search and select your departure station. It searches through the API URL's `/locations`, which vbb-rest, bvg-rest and efa-proxy all have
 - **Filtered Lines** - Hide specific lines (e.g., U5, S8)
 - **Walk Delay** - Time in minutes to walk to the station (hides departures you can't catch)
@@ -160,7 +160,7 @@ Settings are stored in `/settings.json` on the device. Default values:
 {
   "WIFI_SSID": "",
   "WIFI_PASSWORD": "",
-  "API_URL": "https://v6.bvg.transport.rest",
+  "API_URL": "http://vbb.a6n.de",
   "STATION_ID": 900100003,
   "FILTERED": [],
   "WALK_DELAY": 0,
@@ -211,5 +211,5 @@ See [LICENSE](LICENSE) file.
 
 - [Pimoroni MicroPython (RP2040)](https://github.com/pimoroni/pimoroni-pico/releases)
 - [Pimoroni MicroPython (RP2350)](https://github.com/pimoroni/pimoroni-pico-rp2350/releases)
-- [BVG REST API Documentation](https://v6.bvg.transport.rest/)
+- [vbb-rest](https://github.com/derhuerst/vbb-rest), the API server for VBB (Berlin and Brandenburg)
 - [Interstate 75 W Product Page](https://shop.pimoroni.com/products/interstate-75-w)

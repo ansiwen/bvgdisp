@@ -127,9 +127,9 @@ to compare with.
 | API | Response | Parsed tree (unix port, 64-bit) |
 |---|---|---|
 | `http://vbb.a6n.de` | 1.8-3.3 KB | 12-16 KB |
-| `https://v6.bvg.transport.rest` | 17-21 KB | 96-110 KB |
+| bvg-rest, over HTTPS | 17-21 KB | 96-110 KB |
 
-v6.bvg.transport.rest sends no `"warnings"` key and ignores `sparse`. Over
+bvg-rest sends no `"warnings"` key and ignores `sparse`. Over
 HTTPS, every connection also allocates tens of KB in mbedtls, which can't be
 made static: one more reason for the plain-HTTP proxy.
 

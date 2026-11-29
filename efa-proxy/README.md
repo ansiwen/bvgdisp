@@ -2,7 +2,7 @@
 
 Departures from an **EFA** server, in the format bvgdisp reads. EFA is the journey planner by Mentz that many German transport associations run. The defaults are for **KVV** (Karlsruhe); **EFA-BW** (all of Baden-Württemberg) works too.
 
-efa-proxy turns EFA's departure monitor into the subset of the [transport.rest](https://v6.bvg.transport.rest) format that bvgdisp parses. It answers over plain HTTP, with about 3 KB for 14 departures, so the device needs neither TLS nor a big buffer. It is a small Go program with no dependencies.
+efa-proxy turns EFA's departure monitor into the subset of the transport.rest ([hafas-rest-api](https://github.com/public-transport/hafas-rest-api)) format that bvgdisp parses. It answers over plain HTTP, with about 3 KB for 14 departures, so the device needs neither TLS nor a big buffer. It is a small Go program with no dependencies.
 
 ## Running it
 

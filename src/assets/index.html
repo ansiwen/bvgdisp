@@ -606,8 +606,8 @@
 
                 document.getElementById('wifi-ssid').value = settings.WIFI_SSID || '';
                 document.getElementById('wifi-password').value = settings.WIFI_PASSWORD || '';
-                // Only used if API_URL is empty: the device's default is in settings.py
-                document.getElementById('api-url').value = settings.API_URL || 'https://v6.bvg.transport.rest';
+                // Only used if API_URL is empty: the device's default, from settings.py
+                document.getElementById('api-url').value = settings.API_URL || 'http://vbb.a6n.de';
                 document.getElementById('station-id').value = settings.STATION_ID || '900100003';
                 document.getElementById('selected-station-id').textContent = settings.STATION_ID || 'None';
                 document.getElementById('walk-delay').value = settings.WALK_DELAY || 0;

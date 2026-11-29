@@ -22,7 +22,7 @@ _COL_GAP = const(3)
 _TEXT_BUF_SZ = const(512)
 _WARN_BUF_SZ = const(4096)
 # a whole HTTP response, headers included. With the default 14 results,
-# v6.bvg.transport.rest sends up to about 21 KB, vbb.a6n.de up to 3.5 KB
+# bvg-rest sends up to about 21 KB, vbb.a6n.de up to 3.5 KB
 # (busy stations, 2026); the rest is room for more remarks or results
 _RECV_BUF_SZ = const(48 * 1024)
 
@@ -1209,7 +1209,7 @@ async def data_fetch_task():
                   "ms,", n - hdr_end - 4, "bytes")
 
         _dep_data = parse_departures(data["departures"], settings.get("FILTERED"))
-        # only some APIs send warnings, eg. v6.bvg.transport.rest doesn't
+        # only some APIs send warnings, eg. bvg-rest doesn't
         warn_msg = pick_warning(data.get("warnings") or (), time.time())
         # compare by text, not id: the id can change while the
         # text stays the same (duplicate warnings), or vice versa
