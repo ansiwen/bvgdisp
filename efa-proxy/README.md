@@ -40,6 +40,7 @@ Check a stop: `curl 'http://<server>:8080/stops/7001011/departures?results=14&du
 - **`duration`** is in minutes.
 - **Products** can be filtered with `bus`, `tram`, `subway`, `regional`, `suburban`, `ferry` and `express`, all true by default.
 - **`pretty=true`** indents the JSON.
+- **`language`**, which bvgdisp sends from its LANGUAGE setting, is ignored: the notices are only in German. KVV and the other operators write them in German only, and EFA's `language=en` translates only the texts EFA makes itself, eg. platform names, not the notices (tested 2026-11 on KVV's and EFA-BW's servers).
 
 **Assigned stops:** like KVV's own departure monitor, EFA adds the departures of the stops it assigns to the one you ask for. Karlsruhe Hauptbahnhof then includes the trams in front of the station, and each of the two Marktplatz stops includes the other. For only the stop itself, add `/single` to the API URL: `http://<server>:8080/single`.
 
