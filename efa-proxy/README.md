@@ -6,12 +6,13 @@ efa-proxy turns EFA's departure monitor into the subset of the transport.rest ([
 
 ## Running it
 
-With Docker:
+With Docker, from the GitHub Container Registry, for `amd64`, `arm64` and `arm/v7`:
 
 ```sh
-docker build -t bvgdisp-efa-proxy efa-proxy
-docker run -d --name efa-proxy --restart unless-stopped -p 8080:8080 -v efa-cache:/cache bvgdisp-efa-proxy
+docker run -d --name efa-proxy --restart unless-stopped -p 8080:8080 -v efa-cache:/cache ghcr.io/ansiwen/bvgdisp-efa-proxy
 ```
+
+CI publishes the image when efa-proxy changes on `master`, as `latest` and `sha-<commit>`, and for each tag, under the tag's name. Options go after the image name, eg. `... ghcr.io/ansiwen/bvgdisp-efa-proxy -efa-url https://www.efa-bw.de/mobidata-bw`. To build the image yourself: `docker build -t bvgdisp-efa-proxy efa-proxy`.
 
 Or with Go 1.22 or newer:
 

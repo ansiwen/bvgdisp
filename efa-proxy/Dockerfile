@@ -1,10 +1,15 @@
 # docker build -t bvgdisp-efa-proxy efa-proxy
 # docker run -d --restart unless-stopped -p 8080:8080 -v efa-cache:/cache bvgdisp-efa-proxy
-FROM golang:1.24-alpine AS build
+#
+# Go cross-compiles on the build machine, so an image for another
+# architecture (eg. --platform linux/arm64) needs no emulation.
+FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS build
+ARG TARGETOS TARGETARCH TARGETVARIANT
 WORKDIR /src
 COPY go.mod ./
 COPY *.go ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /efa-proxy . \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
+    go build -trimpath -ldflags="-s -w" -o /efa-proxy . \
  && mkdir /cache
 
 # CA certificates included; the time zone data is in the binary
