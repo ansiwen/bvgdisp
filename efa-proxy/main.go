@@ -8,7 +8,7 @@
 //
 //	GET /stops/<id>/departures?results=14&duration=60&when=<epoch>&bus=false
 //	GET /single/stops/<id>/departures?...  without the assigned stops
-//	GET /stops?query=<name>                stop search, for bvgdisp's web UI
+//	GET /locations?query=<name>            stop search, for bvgdisp's web UI
 //
 // <id> is EFA's numeric stop ID, eg. 7001011 for Karlsruhe Marktplatz
 // (Pyramide U), or its DHID, eg. de:08212:1011.
@@ -133,7 +133,9 @@ func (p *proxy) route(r *http.Request) (any, error) {
 	switch {
 	case path == "/":
 		return fmt.Sprintf(about, p.cfg.efaURL), nil
-	case path == "/stops" || path == "/stops/":
+	case path == "/locations" || path == "/locations/":
+		// as hafas-rest-api's, eg. vbb-rest's, but only stops: bvgdisp's
+		// web UI asks with addresses=false&poi=false anyway
 		query := strings.TrimSpace(q.Get("query"))
 		if query == "" {
 			return nil, httpError{400, "query is missing"}
@@ -142,7 +144,7 @@ func (p *proxy) route(r *http.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return p.stops(r.Context(), query, results)
+		return p.locations(r.Context(), query, results)
 	case strings.HasPrefix(path, "/stops/"):
 		stop, ok := strings.CutSuffix(strings.TrimSuffix(path[len("/stops/"):], "/"), "/departures")
 		if !ok {
@@ -176,7 +178,7 @@ const about = `bvgdisp EFA proxy: departures from %s in the transport.rest forma
 
 GET /stops/<id>/departures?results=14&duration=60&when=<epoch>&bus=false
 GET /single/stops/<id>/departures?...  only this stop, not its assigned ones
-GET /stops?query=<name>
+GET /locations?query=<name>
 `
 
 func boolParam(v string) bool {
@@ -238,7 +240,7 @@ func (p *proxy) send(w http.ResponseWriter, code int, ctype string, body []byte)
 		h.Set("Content-Type", ctype)
 	}
 	h.Set("Content-Length", strconv.Itoa(len(body)))
-	// for the stop search in bvgdisp's web UI, which is on another origin
+	// for the /locations search in bvgdisp's web UI, on another origin
 	h.Set("Access-Control-Allow-Origin", "*")
 	h.Set("Access-Control-Allow-Headers", "*")
 	h.Set("Cache-Control", "no-store")

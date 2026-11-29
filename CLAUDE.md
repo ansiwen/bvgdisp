@@ -24,7 +24,7 @@ BVG (Berlin transit) departure display: a Raspberry Pi Pico W / Pico 2 W (usuall
 - `src/hw_conf.py`: picks the panel size (`DISPLAY_INTERSTATE75_*`) and `COLOR_ORDER`. `PANEL` selects the `Hub75SPWM` driver for panels with S-PWM chips, with the chip registers from the optional `SPWM_PROFILE` and the wiring from the optional `SPWM_LANES` and `SPWM_ROW_DRIVER`. This is per-device configuration.
 - `src/assetfiles.py`: opens the files in `src/assets/`, from the device or the firmware.
 - `src/assets/*.png`: images for the boot banner.
-- `efa-proxy/`: not part of the firmware. A Go server (its own module, standard library only, with a Dockerfile) that serves an EFA server's departures (KVV's by default, or EFA-BW's) as the subset of the transport.rest format that `parse_departures()` and `pick_warning()` read, plus `/stops?query=` for the web UI's station search. **When the firmware starts reading another field of the API, efa-proxy has to send it too.** `go test ./...` in `efa-proxy/` runs offline against `testdata/`; see `efa-proxy/README.md`.
+- `efa-proxy/`: not part of the firmware. A Go server (its own module, standard library only, with a Dockerfile) that serves an EFA server's departures (KVV's by default, or EFA-BW's) as the subset of the transport.rest format that `parse_departures()` and `pick_warning()` read, plus `/locations?query=` for the web UI's station search, like hafas-rest-api's. **When the firmware starts reading another field of the API, efa-proxy has to send it too.** `go test ./...` in `efa-proxy/` runs offline against `testdata/`; see `efa-proxy/README.md`.
 
 ## Architecture of bvgdisp.py
 

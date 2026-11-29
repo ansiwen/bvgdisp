@@ -649,47 +649,32 @@
             searchTimeout = setTimeout(() => searchStations(query), 300);
         });
 
-        // The configured API's stop search if it has one, eg. efa-proxy,
-        // else v6.bvg.transport.rest's: eg. vbb.a6n.de has none
+        // The stop search of the configured API: /locations, which every
+        // hafas-rest-api server (eg. vbb-rest) and efa-proxy have. Its IDs,
+        // eg. 900100003 or 7001011, are the ones /stops/<id>/departures takes.
         async function fetchStops(query) {
-            const q = `/stops?query=${encodeURIComponent(query)}`;
             const api = document.getElementById('api-url').value.trim().replace(/\/+$/, '');
-            if (api) {
-                try {
-                    const response = await fetch(api + q);
-                    if (response.ok) {
-                        const data = await response.json();
-                        if (Array.isArray(data)) {
-                            return data;
-                        }
-                    }
-                } catch (error) {
-                    // unreachable, or no CORS: fall back
-                }
+            const response = await fetch(`${api}/locations?query=${encodeURIComponent(query)}` +
+                '&results=10&addresses=false&poi=false');
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
             }
-            const response = await fetch('https://v6.bvg.transport.rest' + q);
             return response.json();
         }
 
         async function searchStations(query) {
+            const resultsDiv = document.getElementById('search-results');
             try {
                 const data = await fetchStops(query);
 
                 // Filter and transform results
                 const stations = data
-                    .filter(item => item.name && !item.id.includes('::'))
-                    .map(item => {
-                        // VBB: "de:11000:900100003", efa-proxy: "7001011"
-                        const parts = item.id.split(':');
-                        const stationId = parts.length > 2 ? parts[2] : item.id;
-                        return {
-                            name: item.name,
-                            id: stationId,
-                            fullId: item.id
-                        };
-                    });
+                    .filter(item => item.name && item.id && (item.type === 'stop' || item.type === 'station'))
+                    .map(item => ({
+                        name: item.name,
+                        id: item.id
+                    }));
 
-                const resultsDiv = document.getElementById('search-results');
                 resultsDiv.innerHTML = '';
 
                 if (stations.length === 0) {
@@ -709,7 +694,14 @@
 
                 resultsDiv.style.display = 'block';
             } catch (error) {
+                // eg. the API URL is unreachable, or doesn't allow CORS
                 console.error('Search failed:', error);
+                resultsDiv.innerHTML = '';
+                const item = document.createElement('div');
+                item.className = 'search-result-item';
+                item.textContent = 'Search failed: check the API URL';
+                resultsDiv.appendChild(item);
+                resultsDiv.style.display = 'block';
             }
         }
 

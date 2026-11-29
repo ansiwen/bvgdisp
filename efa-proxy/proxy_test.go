@@ -316,20 +316,22 @@ func TestNoticeLookupFails(t *testing.T) {
 	}
 }
 
-func TestStops(t *testing.T) {
+func TestLocations(t *testing.T) {
 	p, efa := newTestProxy(t)
-	code, body := get(t, p, "/stops?query=Marktplatz")
+	// as bvgdisp's web UI asks
+	code, body := get(t, p, "/locations?query=Marktplatz&results=10&addresses=false&poi=false")
 	if code != 200 {
 		t.Fatalf("status %d", code)
 	}
 	var got []stopOut
 	json.Unmarshal(body, &got)
+	// no street, no stop without a numeric ID
 	want := []stopOut{
-		{"stop", "7001011", "Karlsruhe, Marktplatz (Pyramide U)", "de:08212:1011"},
-		{"stop", "7001003", "Karlsruhe, Marktplatz (Kaiserstraße U)", "de:08212:1003"},
+		{"stop", "7001011", "Karlsruhe, Marktplatz (Pyramide U)"},
+		{"stop", "7001003", "Karlsruhe, Marktplatz (Kaiserstraße U)"},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("stops %+v", got)
+		t.Errorf("locations %+v", got)
 	}
 	if q := efa.last("XML_STOPFINDER_REQUEST"); q.Get("name_sf") != "Marktplatz" || q.Get("type_sf") != "any" {
 		t.Errorf("stop finder request %v", q)
@@ -345,7 +347,8 @@ func TestErrors(t *testing.T) {
 		"/stops/7000090/departures?results=":  200,
 		"/stops/7000090/departures?results=x": 400,
 		"/stops/7000090/arrivals":             404,
-		"/stops":                              400,
+		"/locations":                          400,
+		"/stops?query=x":                      404,
 		"/nope":                               404,
 		"/":                                   200,
 		"/single/":                            200,
@@ -359,7 +362,7 @@ func TestErrors(t *testing.T) {
 		t.Errorf("EFA down: status %d, want 502", code)
 	}
 	w := httptest.NewRecorder()
-	p.ServeHTTP(w, httptest.NewRequest("POST", "/stops", nil))
+	p.ServeHTTP(w, httptest.NewRequest("POST", "/locations", nil))
 	if w.Code != 405 {
 		t.Errorf("POST: status %d", w.Code)
 	}

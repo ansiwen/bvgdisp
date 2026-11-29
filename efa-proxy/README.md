@@ -32,7 +32,7 @@ Check a stop: `curl 'http://<server>:8080/stops/7001011/departures?results=14&du
 |---|---|
 | `GET /stops/<id>/departures?results=14&duration=60&when=<epoch>&bus=false` | departures and warnings, as bvgdisp sends it |
 | `GET /single/stops/<id>/departures?...` | the same, without EFA's assigned stops (see below) |
-| `GET /stops?query=<name>&results=10` | stops, for the web interface's search |
+| `GET /locations?query=<name>&results=10` | stops, for the web interface's search, like vbb-rest's `/locations` (only stops) |
 
 - **`<id>`** can be the numeric stop ID or the DHID, eg. `de:08212:1011`.
 - **`when`** is epoch seconds or ISO 8601; it defaults to now.

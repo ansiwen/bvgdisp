@@ -243,17 +243,18 @@ func (p *proxy) departures(ctx context.Context, q depQuery) (*departuresOut, err
 	return out, nil
 }
 
+// stopOut is a stop as hafas-rest-api's /locations has it, with only the
+// fields that bvgdisp's web UI reads.
 type stopOut struct {
 	Type string `json:"type"`
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	DHID string `json:"dhid,omitempty"`
 }
 
-// stops searches stops by name, for the web UI of bvgdisp. It only
+// locations searches stops by name, for the web UI of bvgdisp. It only
 // returns stops with a numeric ID, because the web UI stores it as a
 // number.
-func (p *proxy) stops(ctx context.Context, query string, results int) ([]stopOut, error) {
+func (p *proxy) locations(ctx context.Context, query string, results int) ([]stopOut, error) {
 	var d stopfinderResponse
 	err := p.efa.get(ctx, "XML_STOPFINDER_REQUEST", url.Values{
 		"type_sf": {"any"}, "name_sf": {query}, "anyObjFilter_sf": {"2"},
@@ -270,7 +271,7 @@ func (p *proxy) stops(ctx context.Context, query string, results int) ([]stopOut
 		if l.Type != "stop" || !isDigits(id) {
 			continue
 		}
-		out = append(out, stopOut{"stop", id, l.Name, l.ID})
+		out = append(out, stopOut{"stop", id, l.Name})
 		if len(out) == results {
 			break
 		}
