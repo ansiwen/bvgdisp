@@ -7,6 +7,7 @@ A real-time Berlin public transport (BVG) departure display built with a Raspber
 ## Features
 
 - Real-time departure information from the [BVG REST API](https://v6.bvg.transport.rest)
+- Karlsruhe (KVV) and the rest of Baden-Württemberg through [efa-proxy](efa-proxy/README.md), a small server that translates the EFA API, disruption notices included
 - Colored display with authentic U-Bahn line colors
 - Web-based configuration interface
 - Access Point mode for initial WiFi setup
@@ -142,7 +143,7 @@ Once connected to your WiFi, access the configuration page at `http://<device-ip
 Settings available:
 - **WiFi SSID / Password** - Your WiFi network credentials
 - **API URL** - BVG REST API endpoint (default: `https://v6.bvg.transport.rest`)
-- **Station Search** - Search and select your departure station
+- **Station Search** - Search and select your departure station. It uses the API URL's stop search if it has one, eg. efa-proxy's, and else the BVG REST API's
 - **Filtered Lines** - Hide specific lines (e.g., U5, S8)
 - **Walk Delay** - Time in minutes to walk to the station (hides departures you can't catch)
 - **Language** - German or English, for the warnings and the device's own messages on the display

@@ -1,0 +1,75 @@
+# efa-proxy
+
+Departures from an **EFA** server, in the format bvgdisp reads. EFA is the journey planner by Mentz that many German transport associations run. The defaults are for **KVV** (Karlsruhe); **EFA-BW** (all of Baden-Württemberg) works too.
+
+efa-proxy turns EFA's departure monitor into the subset of the [transport.rest](https://v6.bvg.transport.rest) format that bvgdisp parses. It answers over plain HTTP, with about 3 KB for 14 departures, so the device needs neither TLS nor a big buffer. It is a small Go program with no dependencies.
+
+## Running it
+
+With Docker:
+
+```sh
+docker build -t bvgdisp-efa-proxy efa-proxy
+docker run -d --name efa-proxy --restart unless-stopped -p 8080:8080 -v efa-cache:/cache bvgdisp-efa-proxy
+```
+
+Or with Go 1.22 or newer:
+
+```sh
+cd efa-proxy && go build && ./efa-proxy -listen :8080
+```
+
+Then, in bvgdisp's web interface:
+
+- **API URL**: `http://<server>:8080`.
+- **Station Search** searches through the API URL, so it finds KVV's stops now. The IDs are EFA's numeric stop IDs, eg. `7001011` for Karlsruhe Marktplatz (Pyramide U).
+
+Check a stop: `curl 'http://<server>:8080/stops/7001011/departures?results=14&duration=60&pretty=true'`.
+
+## Endpoints
+
+| Request | Answer |
+|---|---|
+| `GET /stops/<id>/departures?results=14&duration=60&when=<epoch>&bus=false` | departures and warnings, as bvgdisp sends it |
+| `GET /single/stops/<id>/departures?...` | the same, without EFA's assigned stops (see below) |
+| `GET /stops?query=<name>&results=10` | stops, for the web interface's search |
+
+- **`<id>`** can be the numeric stop ID or the DHID, eg. `de:08212:1011`.
+- **`when`** is epoch seconds or ISO 8601; it defaults to now.
+- **`duration`** is in minutes.
+- **Products** can be filtered with `bus`, `tram`, `subway`, `regional`, `suburban`, `ferry` and `express`, all true by default.
+- **`pretty=true`** indents the JSON.
+
+**Assigned stops:** like KVV's own departure monitor, EFA adds the departures of the stops it assigns to the one you ask for. Karlsruhe Hauptbahnhof then includes the trams in front of the station, and each of the two Marktplatz stops includes the other. For only the stop itself, add `/single` to the API URL: `http://<server>:8080/single`.
+
+## What it does
+
+- **Departures**
+  - They are sorted by their real-time departure, because bvgdisp shows them in the order given.
+  - A cancelled departure has `"when": null`, so bvgdisp leaves it out.
+  - Line names are short, eg. `S5`, `RE1` or `ICE 266`.
+  - Products come from EFA's product class: KVV's S-Bahn lines are `suburban` and long-distance trains are `express`.
+- **Warnings**
+  - EFA attaches notices to departures but leaves out when they're valid. efa-proxy looks each one up with EFA's ADDINFO request and caches it for 10 minutes. It only passes on the notices valid now, with `validFrom` and `validUntil`.
+  - EFA's priorities become transport.rest numbers: `normal` is 100, `high` 150, `veryHigh` 200, `low` 50, `veryLow` 25. bvgdisp shows the highest one of at least 100, so low priorities stay off the ticker.
+  - Among notices of the same priority, line notices come first, then the one that affects the most departures shown.
+  - The text is converted from HTML to one line, and characters the panel's font lacks are replaced, eg. `„“` with `'`.
+  - It is cut at 300 characters (`-max-text`), about one 45-second showing of the ticker.
+- **Line colors** come from `routes.txt` in KVV's GTFS feed, which is CC0. The feed is about 35 MB. efa-proxy checks once a day whether it changed, and keeps only the colors in `-cache-dir`. Until the first download is done, lines have no color, and bvgdisp uses its colors for the product.
+- **Caching:** a departure monitor answer is reused for 30 seconds (`-cache-ttl`), so several displays and bvgdisp's fetch every 10 seconds cost one EFA request per stop and minute.
+- **Response time:** EFA requests time out after 10 seconds (`-timeout`), and notice lookups after 5 seconds, in parallel, so that a response stays within bvgdisp's 20-second timeout.
+
+Run `./efa-proxy -h` for all options.
+
+## Other EFA servers
+
+`-efa-url` takes the base URL, without the request name. Without line colors, use `-gtfs-url ''`.
+
+- **KVV** (default): `https://projekte.kvv-efa.de/sl3-alone`. It isn't an official API, but KVV's own website uses it, and so do other projects, eg. KDE's KPublicTransport. It could change without notice.
+- **EFA-BW**: `https://www.efa-bw.de/mobidata-bw`. It covers all of Baden-Württemberg, with the same answers. Officially, [MobiData BW](https://mobidata-bw.de/dataset/trias) gives access to it on request (free, by email); it also answered without that in a test. Stop IDs are the same for KVV's stops.
+
+Other EFA servers with `outputFormat=rapidJSON` and the `XML_DM_REQUEST`, `XML_ADDINFO_REQUEST` and `XML_STOPFINDER_REQUEST` requests should work too, but haven't been tried.
+
+## Tests
+
+`go test ./...` runs offline. A fake EFA server serves the trimmed EFA responses in `testdata/`.

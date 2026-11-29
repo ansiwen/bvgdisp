@@ -1,0 +1,10 @@
+{
+  "version": "11.0.6.72",
+  "systemMessages": [],
+  "locations": [
+    {"id": "streetID:1500000123", "name": "Karlsruhe, Marktplatz", "type": "street", "matchQuality": 990},
+    {"id": "de:08212:1003", "name": "Karlsruhe, Marktplatz (Kaiserstraße U)", "type": "stop", "matchQuality": 950, "properties": {"stopId": 7001003}},
+    {"id": "de:08212:1011", "name": "Karlsruhe, Marktplatz (Pyramide U)", "type": "stop", "matchQuality": 1000.0, "properties": {"stopId": "7001011"}},
+    {"id": "de:08212:9999", "name": "Karlsruhe, ohne Nummer", "type": "stop", "matchQuality": 900, "properties": {}}
+  ]
+}

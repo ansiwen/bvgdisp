@@ -1,0 +1,516 @@
+package main
+
+import (
+	"archive/zip"
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// the time of the fixtures in testdata
+var fixtureNow = time.Date(2026, 11, 29, 15, 55, 0, 0, time.UTC)
+
+// fakeEFA serves the fixtures like an EFA server, and records the requests.
+type fakeEFA struct {
+	*httptest.Server
+	mu       sync.Mutex
+	requests []*url.URL
+	fail     map[string]bool // request names that answer 500
+}
+
+func newFakeEFA(t *testing.T) *fakeEFA {
+	f := &fakeEFA{fail: map[string]bool{}}
+	read := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	dm, addinfo, stopfinder := read("dm.json"), read("addinfo.json"), read("stopfinder.json")
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.requests = append(f.requests, r.URL)
+		fail := f.fail[strings.TrimPrefix(r.URL.Path, "/efa/")]
+		f.mu.Unlock()
+		if r.URL.Query().Get("outputFormat") != "rapidJSON" {
+			http.Error(w, "no rapidJSON", 400)
+			return
+		}
+		if fail {
+			http.Error(w, "down", 500)
+			return
+		}
+		switch r.URL.Path {
+		case "/efa/XML_DM_REQUEST":
+			if r.URL.Query().Get("name_dm") == "7999999" {
+				w.Write([]byte(`{"version":"11","systemMessages":[],"locations":[]}`))
+				return
+			}
+			w.Write(dm)
+		case "/efa/XML_ADDINFO_REQUEST":
+			// like the real one: only the asked for notice, or {}
+			var d struct {
+				Infos struct {
+					Current []json.RawMessage `json:"current"`
+				} `json:"infos"`
+			}
+			json.Unmarshal(addinfo, &d)
+			id := r.URL.Query().Get("filterInfoID")
+			for _, raw := range d.Infos.Current {
+				var in struct{ ID string }
+				json.Unmarshal(raw, &in)
+				if in.ID == id {
+					w.Write([]byte(`{"infos":{"current":[` + string(raw) + `]}}`))
+					return
+				}
+			}
+			w.Write([]byte(`{"infos":{}}`))
+		case "/efa/XML_STOPFINDER_REQUEST":
+			w.Write(stopfinder)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(f.Close)
+	return f
+}
+
+func (f *fakeEFA) count(request string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, u := range f.requests {
+		if strings.HasSuffix(u.Path, "/"+request) {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *fakeEFA) last(request string) url.Values {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := len(f.requests) - 1; i >= 0; i-- {
+		if strings.HasSuffix(f.requests[i].Path, "/"+request) {
+			return f.requests[i].Query()
+		}
+	}
+	return nil
+}
+
+type fakeColors map[string]lineColor
+
+func (c fakeColors) get(name, product string) *lineColor {
+	if col, ok := c[name]; ok {
+		return &col
+	}
+	return nil
+}
+
+func newTestProxy(t *testing.T) (*proxy, *fakeEFA) {
+	efa := newFakeEFA(t)
+	p := newProxy(config{
+		efaURL: efa.URL + "/efa/", timeout: 5 * time.Second, cacheTTL: time.Minute,
+		infoTTL: time.Minute, limit: 40, maxText: 300, userAgent: "test",
+	}, fakeColors{
+		"2":  {FG: "#ffffff", BG: "#0069b9"},
+		"S5": {FG: "#000000", BG: "#f39b9a"},
+	})
+	p.now = func() time.Time { return fixtureNow }
+	return p, efa
+}
+
+func get(t *testing.T, p *proxy, target string) (int, []byte) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, httptest.NewRequest("GET", target, nil))
+	return w.Code, w.Body.Bytes()
+}
+
+func str(s string) *string { return &s }
+func num(n int) *int       { return &n }
+
+func TestDepartures(t *testing.T) {
+	p, efa := newTestProxy(t)
+	code, body := get(t, p, "/stops/7000090/departures?results=14&duration=60&pretty=false&sparse=true&language=de")
+	if code != 200 {
+		t.Fatalf("status %d: %s", code, body)
+	}
+	if bytes.ContainsAny(body, "\n\t") || bytes.Contains(body, []byte(`\u00`)) {
+		t.Errorf("want compact UTF-8 JSON, got %s", body)
+	}
+	var got departuresOut
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []departureOut{
+		// sorted by the estimated time
+		{When: str("2026-11-29T15:59:12Z"), PlannedWhen: "2026-11-29T15:58:00Z", Delay: num(72),
+			Direction: "Pforzheim Hbf", Line: lineOut{"S5", "suburban", &lineColor{"#000000", "#f39b9a"}}},
+		{When: str("2026-11-29T16:00:00Z"), PlannedWhen: "2026-11-29T16:00:00Z", Delay: num(0),
+			Direction: "Basel Bad Bf", Line: lineOut{"ICE 266", "express", nil}},
+		{When: str("2026-11-29T16:01:30Z"), PlannedWhen: "2026-11-29T15:57:00Z", Delay: num(270),
+			Direction: "Knielingen Nord über Hbf (Umleitung)", Line: lineOut{"2", "tram", &lineColor{"#ffffff", "#0069b9"}}},
+		{When: nil, PlannedWhen: "2026-11-29T16:02:00Z", Direction: "Mannheim Hbf",
+			Line: lineOut{"RE1", "regional", nil}, Cancelled: true},
+		{When: str("2026-11-29T16:05:00Z"), PlannedWhen: "2026-11-29T16:05:00Z",
+			Direction: "Rastatt", Line: lineOut{"SEV", "bus", nil}},
+		{When: str("2026-11-29T16:06:00Z"), PlannedWhen: "2026-11-29T16:06:00Z",
+			Direction: "Eugen-Geck-Straße", Line: lineOut{"50", "bus", nil}},
+	}
+	// left out: the tram 3 left 2 minutes ago, the S4 is after duration,
+	// two departures are broken
+	if !reflect.DeepEqual(got.Departures, want) {
+		g, _ := json.MarshalIndent(got.Departures, "", " ")
+		t.Errorf("departures:\n%s", g)
+	}
+
+	wantWarnings := []warningOut{
+		// on two departures
+		{ID: "100004568_KVV_ICSKVV", Type: "lineInfo",
+			Summary:  "Rastatt - Achern: S7/S71 entfallen zwei Wochen lang",
+			Text:     "Linie(n): S7, S71. Ersatzverkehr: Ersatzbusse Rastatt <-> Baden-Baden",
+			Priority: 100, ValidFrom: str("2026-11-23T04:00:00Z"), Modified: "2026-11-20T09:00:00Z"},
+		{ID: "100004572_KVV_ICSKVV", Type: "lineInfo",
+			Summary: "Karlsruhe: Bauarbeiten zwischen Weinbrennerplatz und Mathystraße",
+			Text: "Von Montag, 23. November 2026 (03:30 Uhr) bis vsl. Montag, 8. März 2027 (03:30 Uhr) " +
+				"ist der Streckenabschnitt zwischen Weinbrennerplatz und Mathystraße aufgrund von Bauarbeiten gesperrt. " +
+				"Die Linien 2, 5 und 17 werden umgeleitet.",
+			Priority: 100, ValidFrom: str("2026-11-23T02:07:00Z"), ValidUntil: str("2027-03-08T02:00:59Z"),
+			Modified: "2026-11-16T07:18:00Z"},
+		// after the line notices
+		{ID: "100003670_KVV_ICSKVV", Type: "stopInfo", Summary: "Separates Ticket notwendig!",
+			Text: "Tickets gelten nicht.", Priority: 100, Modified: "2026-01-20T13:40:00Z"},
+		// bvgdisp doesn't show it: below 100
+		{ID: "100000001_KVV_ICSKVV", Type: "lineInfo", Summary: "S5: Neue Fahrzeuge",
+			Text: "'Mehr Platz' ab sofort", Priority: 50, ValidFrom: str("2026-11-01T10:00:00Z"),
+			Modified: "2026-11-01T10:00:00Z"},
+		// left out: 100004599 is only valid in December
+	}
+	if !reflect.DeepEqual(got.Warnings, wantWarnings) {
+		g, _ := json.MarshalIndent(got.Warnings, "", " ")
+		t.Errorf("warnings:\n%s", g)
+	}
+
+	q := efa.last("XML_DM_REQUEST")
+	for k, v := range map[string]string{"name_dm": "7000090", "type_dm": "stop", "useRealtime": "1",
+		"depType": "stopEvents", "limit": "40", "outputFormat": "rapidJSON"} {
+		if q.Get(k) != v {
+			t.Errorf("DM request %s=%q, want %q", k, q.Get(k), v)
+		}
+	}
+	for _, k := range []string{"deleteAssignedStops_dm", "itdDate", "itdTime"} {
+		if q.Has(k) {
+			t.Errorf("DM request has %s", k)
+		}
+	}
+
+	// all from the caches now
+	dm, addinfo := efa.count("XML_DM_REQUEST"), efa.count("XML_ADDINFO_REQUEST")
+	if addinfo != 5 {
+		t.Errorf("%d ADDINFO requests, want one per notice", addinfo)
+	}
+	get(t, p, "/stops/7000090/departures?results=14&duration=60")
+	if efa.count("XML_DM_REQUEST") != dm || efa.count("XML_ADDINFO_REQUEST") != addinfo {
+		t.Errorf("the second request wasn't cached")
+	}
+}
+
+func TestDeparturesFilters(t *testing.T) {
+	p, _ := newTestProxy(t)
+	_, body := get(t, p, "/stops/7000090/departures?results=2&duration=60&bus=false&express=false&tram=0")
+	var got departuresOut
+	json.Unmarshal(body, &got)
+	var names []string
+	for _, d := range got.Departures {
+		names = append(names, d.Line.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"S5", "RE1"}) {
+		t.Errorf("departures %v, want [S5 RE1]", names)
+	}
+	// only the notices of these departures
+	var ids []string
+	for _, w := range got.Warnings {
+		ids = append(ids, w.ID)
+	}
+	if !reflect.DeepEqual(ids, []string{"100000001_KVV_ICSKVV"}) {
+		t.Errorf("warnings %v", ids)
+	}
+}
+
+func TestDeparturesWhenAndSingle(t *testing.T) {
+	p, efa := newTestProxy(t)
+	when := time.Date(2026, 11, 29, 16, 30, 0, 0, time.UTC).Unix()
+	target := "/single/stops/de:08212:90/departures?duration=120&when=" + itoa(when)
+	code, body := get(t, p, target)
+	if code != 200 {
+		t.Fatalf("status %d: %s", code, body)
+	}
+	q := efa.last("XML_DM_REQUEST")
+	// local time, CET in November
+	for k, v := range map[string]string{"name_dm": "de:08212:90", "itdDate": "20261129",
+		"itdTime": "1730", "itdDateTimeDepArr": "dep", "deleteAssignedStops_dm": "1"} {
+		if q.Get(k) != v {
+			t.Errorf("DM request %s=%q, want %q", k, q.Get(k), v)
+		}
+	}
+	var got departuresOut
+	json.Unmarshal(body, &got)
+	// the fixture's departures are before when, except the S4
+	if len(got.Departures) != 1 || got.Departures[0].Line.Name != "S4" {
+		t.Errorf("departures %+v", got.Departures)
+	}
+	if got.Warnings == nil || len(got.Warnings) != 0 {
+		t.Errorf("want warnings [], got %v", got.Warnings)
+	}
+	n := efa.count("XML_DM_REQUEST")
+	get(t, p, target) // the same minute: cached
+	get(t, p, "/single/stops/de:08212:90/departures?when="+itoa(when+59))
+	if efa.count("XML_DM_REQUEST") != n {
+		t.Errorf("same minute not cached")
+	}
+	get(t, p, "/single/stops/de:08212:90/departures?when="+itoa(when+60))
+	get(t, p, "/stops/de:08212:90/departures?when="+itoa(when))
+	if efa.count("XML_DM_REQUEST") != n+2 {
+		t.Errorf("another minute or without /single should ask EFA again")
+	}
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestNoticeLookupFails(t *testing.T) {
+	p, efa := newTestProxy(t)
+	efa.fail["XML_ADDINFO_REQUEST"] = true
+	_, body := get(t, p, "/stops/7000090/departures?duration=60")
+	var got departuresOut
+	json.Unmarshal(body, &got)
+	// without the validity, all of them, open ended
+	if len(got.Warnings) != 5 {
+		t.Fatalf("%d warnings, want 5", len(got.Warnings))
+	}
+	for _, w := range got.Warnings {
+		if w.ValidFrom != nil || w.ValidUntil != nil {
+			t.Errorf("%s has a validity", w.ID)
+		}
+	}
+	// the failures are cached for a while
+	n := efa.count("XML_ADDINFO_REQUEST")
+	get(t, p, "/stops/7000090/departures?duration=60&results=11")
+	if efa.count("XML_ADDINFO_REQUEST") != n {
+		t.Errorf("failed lookups weren't cached")
+	}
+}
+
+func TestStops(t *testing.T) {
+	p, efa := newTestProxy(t)
+	code, body := get(t, p, "/stops?query=Marktplatz")
+	if code != 200 {
+		t.Fatalf("status %d", code)
+	}
+	var got []stopOut
+	json.Unmarshal(body, &got)
+	want := []stopOut{
+		{"stop", "7001011", "Karlsruhe, Marktplatz (Pyramide U)", "de:08212:1011"},
+		{"stop", "7001003", "Karlsruhe, Marktplatz (Kaiserstraße U)", "de:08212:1003"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("stops %+v", got)
+	}
+	if q := efa.last("XML_STOPFINDER_REQUEST"); q.Get("name_sf") != "Marktplatz" || q.Get("type_sf") != "any" {
+		t.Errorf("stop finder request %v", q)
+	}
+}
+
+func TestErrors(t *testing.T) {
+	p, efa := newTestProxy(t)
+	for target, code := range map[string]int{
+		"/stops/7999999/departures":           404,
+		"/stops/bad%20id/departures":          400,
+		"/stops/7000090/departures?when=x":    400,
+		"/stops/7000090/departures?results=":  200,
+		"/stops/7000090/departures?results=x": 400,
+		"/stops/7000090/arrivals":             404,
+		"/stops":                              400,
+		"/nope":                               404,
+		"/":                                   200,
+		"/single/":                            200,
+	} {
+		if got, body := get(t, p, target); got != code {
+			t.Errorf("%s: status %d, want %d: %s", target, got, code, body)
+		}
+	}
+	efa.fail["XML_DM_REQUEST"] = true
+	if code, _ := get(t, p, "/stops/7000091/departures"); code != 502 {
+		t.Errorf("EFA down: status %d, want 502", code)
+	}
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, httptest.NewRequest("POST", "/stops", nil))
+	if w.Code != 405 {
+		t.Errorf("POST: status %d", w.Code)
+	}
+}
+
+// TestHTTP10 sends the request as bvgdisp does, and checks what bvgdisp
+// relies on: an HTTP/1.0 answer without chunks, a Date header, the CORS
+// header for its web UI.
+func TestHTTP10(t *testing.T) {
+	p, _ := newTestProxy(t)
+	srv := httptest.NewServer(p)
+	defer srv.Close()
+	host := strings.TrimPrefix(srv.URL, "http://")
+	conn, err := net.Dial("tcp", host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	io.WriteString(conn, "GET /stops/7000090/departures?results=14&duration=60&pretty=false&sparse=true&language=de&when=1795967700"+
+		" HTTP/1.0\r\nHost: "+host+"\r\nConnection: close\r\nUser-Agent: compat\r\n\r\n")
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	raw, err := io.ReadAll(conn) // the server closes the connection
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, body, _ := bytes.Cut(raw, []byte("\r\n\r\n"))
+	if !bytes.HasPrefix(head, []byte("HTTP/1.0 200 OK\r\n")) {
+		t.Errorf("status line: %q", head)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(raw)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := http.ParseTime(resp.Header.Get("Date")); err != nil {
+		t.Errorf("Date header: %v", err)
+	}
+	if len(resp.TransferEncoding) != 0 || resp.Header.Get("Content-Length") != itoa(int64(len(body))) {
+		t.Errorf("want a plain body with Content-Length, got %v %q", resp.TransferEncoding, resp.Header.Get("Content-Length"))
+	}
+	if resp.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Errorf("no CORS header")
+	}
+	if !json.Valid(body) {
+		t.Errorf("body isn't JSON: %s", body)
+	}
+}
+
+func TestNoticeText(t *testing.T) {
+	link := infoLink{
+		Subtitle: "Karlsruhe: Bauarbeiten &amp; mehr",
+		HTMLText: "<p>(VBK)<br>Bauarbeiten &amp; mehr</p><p>Haltestellen &bdquo;A&ldquo; und &quot;B&quot;; dazu &hellip; " +
+			"<strong>Umlei</strong>tung</p><ul><li>&bull; Eins</li><li>Zwei</li></ul><p>__________</p>",
+	}
+	summary, text := noticeText(link, 300)
+	if summary != "Karlsruhe: Bauarbeiten & mehr" {
+		t.Errorf("summary %q", summary)
+	}
+	if want := "Haltestellen 'A' und 'B', dazu ... Umleitung. Eins. Zwei"; text != want {
+		t.Errorf("text %q, want %q", text, want)
+	}
+	// 40 in all: 29 + ": " leaves 9, but at least 20, cut at a word
+	if _, text := noticeText(link, 40); text != "Haltestellen 'A'..." {
+		t.Errorf("shortened %q", text)
+	}
+	if s := shorten("äöü äöü äöü äöü", 10); s != "äöü äöü..." {
+		t.Errorf("shorten counts bytes, not characters: %q", s)
+	}
+}
+
+func TestValidityNow(t *testing.T) {
+	var in info
+	json.Unmarshal([]byte(`{"timestamps":{"validity":[
+		{"from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z"},
+		{"from":"2026-12-05T00:00:00Z","isOpenEnd":true}]}}`), &in)
+	for when, want := range map[string]bool{
+		"2026-11-30T23:59:59Z": false, "2026-12-01T00:00:00Z": true, "2026-12-02T00:00:00Z": true,
+		"2026-12-03T00:00:00Z": false, "2030-01-01T00:00:00Z": true,
+	} {
+		now, _ := time.Parse(time.RFC3339, when)
+		if _, _, ok := validityNow(&in, now); ok != want {
+			t.Errorf("%s: valid %v, want %v", when, ok, want)
+		}
+	}
+	from, until, _ := validityNow(&in, time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
+	if from == nil || *from != "2026-12-05T00:00:00Z" || until != nil {
+		t.Errorf("open period: %v %v", from, until)
+	}
+}
+
+func gtfsZip(t *testing.T, routes string) []byte {
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	w, _ := z.Create("routes.txt")
+	io.WriteString(w, routes)
+	z.Close()
+	return b.Bytes()
+}
+
+func TestGTFSColors(t *testing.T) {
+	feed := gtfsZip(t, "\uFEFFroute_id,agency_id,route_short_name,route_long_name,route_type,route_color,route_text_color\r\n"+
+		"1,02,2,,0,0069B9,FFFFFF\r\n"+
+		"2,01,E,,2,00975f,FFFFFF\r\n"+
+		"3,02,E,,0,e30613,FFFFFF\r\n"+
+		"4,03,RE 1,,2,,\r\n"+
+		"5,04,50,\"Bus, mit Komma\",700,91268f,\r\n")
+	modified := "Fri, 27 Nov 2026 15:40:51 GMT"
+	var downloads, notModified int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-Modified-Since") == modified {
+			notModified++
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		downloads++
+		w.Header().Set("Last-Modified", modified)
+		w.Write(feed)
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	c := newGTFSColors(srv.URL, dir, time.Hour, "test")
+	if err := c.update(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	check := func(c *gtfsColors) {
+		t.Helper()
+		for _, tc := range []struct {
+			name, product string
+			want          *lineColor
+		}{
+			{"2", "tram", &lineColor{"#ffffff", "#0069b9"}},
+			{"2", "bus", &lineColor{"#ffffff", "#0069b9"}}, // the only "2"
+			{"E", "suburban", &lineColor{"#ffffff", "#00975f"}},
+			{"E", "tram", &lineColor{"#ffffff", "#e30613"}},
+			{"E", "bus", nil}, // which one?
+			{"RE1", "regional", nil},
+			{"50", "bus", &lineColor{"#ffffff", "#91268f"}}, // extended type 700
+		} {
+			if got := c.get(tc.name, tc.product); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("%s %s: %v, want %v", tc.name, tc.product, got, tc.want)
+			}
+		}
+	}
+	check(c)
+	// a restart: from the file, then only a check for a new feed
+	c2 := newGTFSColors(srv.URL, dir, time.Hour, "test")
+	check(c2)
+	if err := c2.update(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	check(c2)
+	if downloads != 1 || notModified != 1 {
+		t.Errorf("%d downloads, %d not modified, want 1 and 1", downloads, notModified)
+	}
+}

@@ -1,0 +1,96 @@
+{
+  "version": "11.0.6.72",
+  "systemMessages": [],
+  "locations": [
+    {"id": "de:08212:90", "isGlobalId": true, "name": "Karlsruhe, Hauptbahnhof", "type": "stop", "properties": {"stopId": "7000090"}}
+  ],
+  "stopEvents": [
+    {
+      "location": {"id": "de:08212:90:51:1", "parent": {"id": "de:08212:90", "name": "Karlsruhe Hauptbahnhof (Vorplatz)"}},
+      "departureTimePlanned": "2026-11-29T15:53:00Z",
+      "transportation": {"name": "Straßenbahn 3", "number": "3", "disassembledName": "3",
+        "product": {"id": 0, "class": 4, "name": "Straßenbahn"}, "destination": {"name": "Daxlanden"}},
+      "infos": []
+    },
+    {
+      "location": {"id": "de:08212:90:51:2"},
+      "departureTimePlanned": "2026-11-29T15:57:00Z",
+      "departureTimeEstimated": "2026-11-29T16:01:30Z",
+      "isRealtimeControlled": true, "realtimeStatus": ["MONITORED"],
+      "transportation": {"name": "Straßenbahn 2", "number": "2", "disassembledName": "2",
+        "product": {"id": 0, "class": 4, "name": "Straßenbahn"},
+        "destination": {"name": "Knielingen  Nord über Hbf (Umleitung)"}},
+      "infos": [
+        {"timestamps": {"creation": "2026-11-16T07:18:00Z"}, "priority": "normal", "id": "100004572_KVV_ICSKVV", "version": 1, "type": "lineInfo",
+         "infoLinks": [{"urlText": "Karlsruhe: Bauarbeiten zwischen Weinbrennerplatz und Mathystraße", "subtitle": "Karlsruhe: Bauarbeiten zwischen Weinbrennerplatz und Mathystraße", "title": "Linien: 2, 5, 17, NL2",
+           "htmlText": "<p><br />(sie) <br />Bauarbeiten zwischen Weinbrennerplatz und Mathystra&szlig;e<br /><br /><span style=\"color: #c30a37;\"><strong>Von Montag, 23. November 2026 (03:30 Uhr) </strong></span><br /><span style=\"color: #c30a37;\"><strong>bis vsl. Montag, 8. M&auml;rz 2027 (03:30 Uhr)</strong> </span></p>\n<p>ist der Streckenabschnitt zwischen Weinbrennerplatz und Mathystra&szlig;e aufgrund von Bauarbeiten gesperrt.</p>\n<p>Die Linien 2, 5 und 17 werden umgeleitet.</p>"}]}
+      ]
+    },
+    {
+      "location": {"id": "de:08212:90:1:1"},
+      "departureTimePlanned": "2026-11-29T15:58:00Z",
+      "departureTimeEstimated": "2026-11-29T15:59:12Z",
+      "transportation": {"name": "S-Bahn S5", "number": "S5", "disassembledName": "S5",
+        "product": {"id": 2, "class": 1, "name": "S-Bahn"}, "destination": {"name": "Pforzheim Hbf"}},
+      "infos": [
+        {"timestamps": {"creation": "2026-11-26T10:14:00Z"}, "priority": "normal", "id": "100004599_KVV_ICSKVV", "type": "lineInfo",
+         "infoLinks": [{"subtitle": "Pforzheim Hbf - Söllingen (b Karlsruhe): S5 Züge entfallen nachts auf Teilabschnitt", "htmlText": "<p>(AVG)<br />Zeitraum: N&auml;chte 14./15.12. &ndash; 15./16.12.2026</p>"}]},
+        {"timestamps": {"creation": "2026-11-01T10:00:00Z"}, "priority": "low", "id": "100000001_KVV_ICSKVV", "type": "lineInfo",
+         "infoLinks": [{"subtitle": "S5: Neue Fahrzeuge", "htmlText": "<p>&bdquo;Mehr Platz&ldquo; &bull; ab sofort</p>"}]}
+      ]
+    },
+    {
+      "location": {"id": "de:08212:90:2:2"},
+      "departureTimePlanned": "2026-11-29T16:00:00Z",
+      "departureTimeEstimated": "2026-11-29T16:00:00Z",
+      "transportation": {"name": "ICE 266 Baden-Kurier", "number": "266",
+        "product": {"id": 0, "class": 0, "name": "Zug"}, "destination": {"name": "Basel Bad Bf"}},
+      "infos": []
+    },
+    {
+      "location": {"id": "de:08212:90:3:3"},
+      "departureTimePlanned": "2026-11-29T16:02:00Z",
+      "isCancelled": true,
+      "transportation": {"name": "R-Bahn RE 1", "number": "RE 1", "disassembledName": "RE1",
+        "product": {"id": 3, "class": 13, "name": "R-Bahn"}, "destination": {"name": "Mannheim Hbf"}},
+      "infos": []
+    },
+    {
+      "location": {"id": "de:08212:90:60:1"},
+      "departureTimePlanned": "2026-11-29T16:05:00Z",
+      "transportation": {"name": "Ersatzverkehr SEV S7/S71", "number": "SEV S7/S71", "disassembledName": "SEV",
+        "product": {"id": 10, "class": 17, "name": "Ersatzverkehr"}, "destination": {"name": "Rastatt"}},
+      "infos": [
+        {"timestamps": {"creation": "2026-11-13T06:06:00Z"}, "priority": "normal", "id": "100004568_KVV_ICSKVV", "type": "lineInfo",
+         "infoLinks": [{"subtitle": "Rastatt - Achern: S7/S71 entfallen zwei Wochen lang", "htmlText": "<p>(AVG)<br />Rastatt &ndash; Achern: S7/S71 entfallen zwei Wochen lang<br /><br /><strong>Linie(n):</strong><br />S7, S71</p><p><strong>Ersatzverkehr:</strong></p><ul><li>Ersatzbusse Rastatt&nbsp; &lt;-&gt; Baden-Baden</li></ul>"}]},
+        {"timestamps": {"creation": "2026-01-20T13:40:00Z"}, "priority": "normal", "id": "100003670_KVV_ICSKVV", "type": "stopInfo",
+         "infoLinks": [{"subtitle": "Separates Ticket notwendig!", "htmlText": "<p>Tickets gelten nicht.</p><p>-------------------</p>"}]}
+      ]
+    },
+    {
+      "location": {"id": "de:08212:90:61:1"},
+      "departureTimePlanned": "2026-11-29T16:06:00Z",
+      "transportation": {"name": "Bus 50", "number": "50", "disassembledName": "50",
+        "product": {"id": 5, "class": 5, "name": "Bus"}, "destination": {"name": "Eugen-Geck-Straße"}},
+      "infos": [
+        {"timestamps": {"creation": "2026-11-13T06:06:00Z"}, "priority": "normal", "id": "100004568_KVV_ICSKVV", "type": "lineInfo",
+         "infoLinks": [{"subtitle": "Rastatt - Achern: S7/S71 entfallen zwei Wochen lang"}]}
+      ]
+    },
+    {
+      "location": {"id": "de:08212:90:4:4"},
+      "departureTimePlanned": "2026-11-29T18:00:00Z",
+      "transportation": {"name": "S-Bahn S4", "number": "S4", "disassembledName": "S4",
+        "product": {"id": 2, "class": 1, "name": "S-Bahn"}, "destination": {"name": "Heilbronn Pfühlpark"}},
+      "infos": []
+    },
+    {
+      "departureTimePlanned": "not a time",
+      "transportation": {"name": "Bus 99", "number": "99", "product": {"class": 5}, "destination": {"name": "Nirgendwo"}}
+    },
+    {
+      "departureTimePlanned": "2026-11-29T16:07:00Z",
+      "transportation": "odd"
+    }
+  ]
+}
