@@ -1455,8 +1455,8 @@ async def main():
             if (no_internet and rounds % 6 == 0 and idle_ms() > 60000
                     and internet_ok()):
                 break
-        crashlog.write("=== uptime %ds: no %s, retrying\n" % (
-            time.ticks_ms() // 1000, "internet" if no_internet else "WiFi"))
+        if not no_internet:  # as before: a long outage would flood the log
+            crashlog.write("=== uptime %ds: no WiFi, retrying\n" % (time.ticks_ms() // 1000))
         machine.reset()
     else:
         # Normal mode: run data fetcher and display
