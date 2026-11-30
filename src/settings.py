@@ -38,9 +38,41 @@ DEFAULT_SETTINGS = {
     "PASSWORD_HASH": "5ab4742e8e8b4cdd1b9df66879fdad290f09a45e5a8de6ce00d5e72eb4bc8048",
 }
 
+# The web UI can store null (JS NaN) or a wrong type, and the code reads
+# these without checks: set() and _load() clean every value. Ints are
+# clamped to their range; other keys must have the type of their default
+# (STATION_ID is also a str, a DHID).
+_RANGES = {
+    "WALK_DELAY": (0, 600),
+    "TIMEZONE": (-12, 14),
+    "NIGHT_DIMMING": (0, 10),
+    "FETCH_DELAY": (5, 600),
+    "ETA_CORRECTION": (-120, 120),
+    "WARN_DURATION": (0, 3600),
+    "WARN_PAUSE": (0, 3600),
+}
+
 _settings = None
 _updated = False
 _version = 0  # counts set() calls, see version()
+
+def _clean(key, v):
+    """v as the value of key, or raise ValueError if it can't be one"""
+    default = DEFAULT_SETTINGS[key]
+    if key in _RANGES:
+        lo, hi = _RANGES[key]
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise ValueError(key)
+        try:
+            return min(max(int(v), lo), hi)
+        except OverflowError:  # inf, nan
+            raise ValueError(key)
+    if key == "STATION_ID" and isinstance(v, str) and v:
+        return v
+    if type(v) is not type(default):
+        raise ValueError(key)
+    return v
+
 
 def _load():
     """Load settings from file, merging with defaults"""
@@ -50,10 +82,14 @@ def _load():
             file_settings = json.load(f)
     except:
         file_settings = {}
-    _settings = {
-        key: file_settings.get(key, default)
-        for key, default in DEFAULT_SETTINGS.items()
-    }
+    if not isinstance(file_settings, dict):
+        file_settings = {}
+    _settings = {}
+    for key, default in DEFAULT_SETTINGS.items():
+        try:
+            _settings[key] = _clean(key, file_settings[key])
+        except (KeyError, ValueError):
+            _settings[key] = default
 
 
 def _save():
@@ -104,13 +140,15 @@ def set(key_or_dict, value=None):
     if _settings is None:
         _load()
 
-    if isinstance(key_or_dict, dict):
-        for k, v in key_or_dict.items():
-            if k in DEFAULT_SETTINGS:
-                _settings[k] = v
-    else:
-        if key_or_dict in DEFAULT_SETTINGS:
-            _settings[key_or_dict] = value
+    if not isinstance(key_or_dict, dict):
+        key_or_dict = {key_or_dict: value}
+    for k, v in key_or_dict.items():
+        if k in DEFAULT_SETTINGS:
+            try:
+                _settings[k] = _clean(k, v)
+            except ValueError:
+                # keeps the old value: a bad field must not break the rest
+                print("ignoring invalid value of", k)
 
     _save()
     _updated = True
