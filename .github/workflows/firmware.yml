@@ -47,18 +47,38 @@ jobs:
 
       - name: Install the toolchain
         if: steps.earlier.outputs.run == ''
-        run: sudo apt-get update && sudo apt-get install -y cmake gcc-arm-none-eabi libnewlib-arm-none-eabi
+        run: sudo apt-get update && sudo apt-get install -y cmake gcc-arm-none-eabi libnewlib-arm-none-eabi ccache
 
-      # The pinned dependencies only change with firmware/build.sh
+      # The pinned dependencies, and picotool and pioasm built for them, only
+      # change with firmware/build.sh
       - uses: actions/cache@v6
         if: steps.earlier.outputs.run == ''
         with:
           path: firmware/.deps
           key: deps-${{ hashFiles('firmware/build.sh') }}
 
+      # Of the about 770 compiles, only the frozen modules and the version
+      # change from commit to commit: the rest come from ccache. A new entry
+      # each run, from the latest one; GitHub drops entries unused for 7 days.
+      - uses: actions/cache@v6
+        if: steps.earlier.outputs.run == ''
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-${{ hashFiles('firmware/build.sh') }}-${{ github.run_id }}
+          restore-keys: ccache-${{ hashFiles('firmware/build.sh') }}-
+
       - name: Build
         if: steps.earlier.outputs.run == ''
-        run: firmware/build.sh
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_MAXSIZE: 200M
+          # cmake takes these from the environment, also for picotool and pioasm
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+        run: |
+          ccache -z
+          firmware/build.sh
+          ccache -s
 
       - uses: actions/upload-artifact@v7
         with:

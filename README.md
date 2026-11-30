@@ -71,7 +71,7 @@ To build it yourself, you need git, cmake, python3 and the ARM GCC toolchain (Ub
 firmware/build.sh   # writes firmware/dist/bvgdisp-i75w_rp2350.uf2
 ```
 
-The first build fetches the pinned MicroPython, Interstate 75 board and pimoroni-pico versions into `firmware/.deps` and takes several minutes. `firmware/manifest.py` lists what is built in.
+The first build fetches the pinned MicroPython, Interstate 75 board and pimoroni-pico versions into `firmware/.deps` and takes several minutes; it also keeps the pico-sdk's host tools picotool and pioasm there, so later builds don't build them again. With [ccache](https://ccache.dev/) installed, `CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache firmware/build.sh` rebuilds in a fresh `firmware/build` in about half the time. `firmware/manifest.py` lists what is built in.
 
 ## Installation
 
