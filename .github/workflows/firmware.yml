@@ -54,10 +54,21 @@ jobs:
         with:
           release: '13.2.Rel1'
 
-      # cmake is on the runner image already
+      # ccache's own build, pinned: with apt, the 600 KB package took 27 s.
+      # The release has no checksum file; this is the sha256 of the file as
+      # downloaded when it was pinned. cmake is on the runner image already.
       - name: Install ccache
         if: steps.earlier.outputs.run == ''
-        run: sudo apt-get update && sudo apt-get install -y ccache
+        env:
+          CCACHE_VERSION: 4.14.3
+          CCACHE_SHA256: c94a5688546883eee4c87764b34fa2eb18a4879421a51589c37538aed6312dfc
+        run: |
+          name=ccache-$CCACHE_VERSION-linux-x86_64-glibc
+          curl -sSfL -o "$RUNNER_TEMP/$name.tar.xz" \
+            "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/$name.tar.xz"
+          echo "$CCACHE_SHA256  $RUNNER_TEMP/$name.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
 
       # The pinned dependencies, and picotool and pioasm built for them, only
       # change with firmware/build.sh
@@ -87,6 +98,7 @@ jobs:
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
           arm-none-eabi-gcc --version | head -1
+          ccache --version | head -1
           ccache -z
           firmware/build.sh
           ccache -s
