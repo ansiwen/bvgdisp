@@ -143,12 +143,14 @@ Once connected to your WiFi, access the configuration page at `http://<device-ip
 Settings available:
 - **WiFi SSID / Password** - Your WiFi network credentials
 - **API** - the departures API: VBB (`http://vbb.a6n.de`, the default, a vbb-rest server), KVV (`http://kvv.a6n.de`, an efa-proxy), or any other URL with **Custom...**
-- **Station Search** - Search and select your departure station. It searches through the API URL's `/locations`, which vbb-rest, bvg-rest and efa-proxy all have
+- **Station Search** - Search and select your departure station. It searches through the API URL's `/locations`, which vbb-rest, bvg-rest and efa-proxy all have. The station's name is saved with its ID; for a station saved without it, the page asks the API's `/stops/<id>`, which vbb-rest and efa-proxy have
 - **Filtered Lines** - Hide specific lines (e.g., U5, S8)
 - **Walk Delay** - Time in minutes to walk to the station (hides departures you can't catch)
 - **Language** - German or English, for the warnings and the device's own messages on the display
 - **Update Interval** - Seconds between two requests to the API (5-600, default 10)
 - **ETA Correction** - Seconds added to the time left before it's rounded down to minutes (0-59, default 45: a departure in less than 15 s shows as now, in 15-74 s as 1')
+- **Warning Duration** - Seconds the warning ticker runs in the bottom row each time (0-3600, default 45, 0 for never)
+- **Warning Pause** - Seconds the bottom row shows departures between two runs of the ticker (0-3600, default 30)
 - **Destination Offset** - Pixel offset for destination text alignment
 - **Transport Types** - Enable/disable Bus, Tram, U-Bahn, S-Bahn, Regional, Express, Ferry
 - **Colored Display** - Show transport type colors
@@ -164,11 +166,14 @@ Settings are stored in `/settings.json` on the device. Default values:
   "WIFI_PASSWORD": "",
   "API_URL": "http://vbb.a6n.de",
   "STATION_ID": 900100003,
+  "STATION_NAME": "",
   "FILTERED": [],
   "WALK_DELAY": 0,
   "LANGUAGE": "de",
   "FETCH_DELAY": 10,
   "ETA_CORRECTION": 45,
+  "WARN_DURATION": 45,
+  "WARN_PAUSE": 30,
   "COLORED": true,
   "SUBWAY_COLORS": true,
   "SHOW_BUS": true,

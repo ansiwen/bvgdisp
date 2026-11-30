@@ -262,6 +262,19 @@ func (p *proxy) locations(query string, results int) []stopOut {
 	return stops
 }
 
+// stop returns the station with the ID id, as hafas-rest-api's /stops/<id>
+// has it, for the web UI of bvgdisp to show the configured station's name.
+// It knows the stations of the GTFS feed, by their DHIDs, which /locations
+// gives, but not EFA's numeric IDs.
+func (p *proxy) stop(id string) (stopOut, error) {
+	s, ok := p.stops.stop(id)
+	if !ok {
+		return stopOut{}, httpError{404, "stop not found"}
+	}
+	s.Name = p.shortName(s.Name)
+	return s, nil
+}
+
 // shortName returns name without the first of -name-prefixes it starts
 // with, eg. "KA Marktplatz (Pyramide U)" as "Marktplatz (Pyramide U)": in a
 // Karlsruhe service, Karlsruhe goes without saying. A name that would be

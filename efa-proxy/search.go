@@ -19,6 +19,7 @@ type station struct {
 // Durlach Schlossplatz. Case, umlauts and ß don't matter.
 type stationIndex struct {
 	stations []indexedStation
+	byID     map[string]int // index in stations
 }
 
 type indexedStation struct {
@@ -55,8 +56,14 @@ func words(s string) []string {
 }
 
 func newStationIndex(stations []station) *stationIndex {
-	idx := &stationIndex{stations: make([]indexedStation, 0, len(stations))}
+	idx := &stationIndex{
+		stations: make([]indexedStation, 0, len(stations)),
+		byID:     make(map[string]int, len(stations)),
+	}
 	for _, s := range stations {
+		if _, dup := idx.byID[s.ID]; !dup {
+			idx.byID[s.ID] = len(idx.stations)
+		}
 		ws := words(s.Name)
 		for _, w := range ws {
 			ws = append(ws, nameAliases[w]...)
@@ -125,4 +132,13 @@ func (idx *stationIndex) search(query string, n int) []stopOut {
 		out = append(out, stopOut{"stop", h.s.ID, h.s.Name})
 	}
 	return out
+}
+
+// stop returns the station with the ID id.
+func (idx *stationIndex) stop(id string) (stopOut, bool) {
+	i, ok := idx.byID[id]
+	if !ok {
+		return stopOut{}, false
+	}
+	return stopOut{"stop", idx.stations[i].ID, idx.stations[i].Name}, true
 }

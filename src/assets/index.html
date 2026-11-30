@@ -271,8 +271,9 @@
                         <input type="text" id="station-search" placeholder="Type to search for a station...">
                         <div id="search-results"></div>
                     </div>
-                    <div class="small-text">Selected Station ID: <span id="selected-station-id">None</span></div>
+                    <div class="small-text">Selected Station: <span id="selected-station">None</span></div>
                     <input type="hidden" id="station-id" name="STATION_ID">
+                    <input type="hidden" id="station-name" name="STATION_NAME">
                 </div>
 
                 <div class="form-group">
@@ -307,6 +308,18 @@
                     <label for="eta-correction">ETA Correction (seconds)</label>
                     <input type="number" id="eta-correction" name="ETA_CORRECTION" min="0" max="59" step="1" required>
                     <div class="small-text">Added to the time left before it's rounded down to minutes (0-59). With 45, a departure in less than 15 s shows as now, in 15-74 s as 1'</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="warn-duration">Warning Duration (seconds)</label>
+                    <input type="number" id="warn-duration" name="WARN_DURATION" min="0" max="3600" step="1" required>
+                    <div class="small-text">How long the warning ticker runs in the bottom row each time (0-3600, 0 for never)</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="warn-pause">Warning Pause (seconds)</label>
+                    <input type="number" id="warn-pause" name="WARN_PAUSE" min="0" max="3600" step="1" required>
+                    <div class="small-text">How long the bottom row shows departures between two runs of the ticker (0-3600)</div>
                 </div>
 
                 <h2 style="margin-top: 20px;">Night Dimming</h2>
@@ -622,13 +635,14 @@
                 document.getElementById('wifi-password').value = settings.WIFI_PASSWORD || '';
                 // Only used if API_URL is empty: the device's default, from settings.py
                 setApiUrl(settings.API_URL || 'http://vbb.a6n.de');
-                document.getElementById('station-id').value = settings.STATION_ID || '900100003';
-                document.getElementById('selected-station-id').textContent = settings.STATION_ID || 'None';
+                showStation(String(settings.STATION_ID || '900100003'), settings.STATION_NAME || '');
                 document.getElementById('walk-delay').value = settings.WALK_DELAY || 0;
                 document.getElementById('language').value = settings.LANGUAGE === 'en' ? 'en' : 'de';
                 // the defaults as in settings.py, also for a stored null
                 document.getElementById('fetch-delay').value = settings.FETCH_DELAY ?? 10;
                 document.getElementById('eta-correction').value = settings.ETA_CORRECTION ?? 45;
+                document.getElementById('warn-duration').value = settings.WARN_DURATION ?? 45;
+                document.getElementById('warn-pause').value = settings.WARN_PAUSE ?? 30;
                 document.getElementById('show-bus').checked = settings.SHOW_BUS !== false;
                 document.getElementById('show-tram').checked = settings.SHOW_TRAM !== false;
                 document.getElementById('show-subway').checked = settings.SHOW_SUBWAY !== false;
@@ -777,10 +791,40 @@
         }
 
         function selectStation(station) {
-            document.getElementById('station-id').value = station.id;
-            document.getElementById('selected-station-id').textContent = station.id + ' - ' + station.name;
-            document.getElementById('station-search').value = station.name;
+            showStation(String(station.id), station.name);
             document.getElementById('search-results').style.display = 'none';
+        }
+
+        // Shows the station, which is saved with its name in STATION_NAME.
+        // Without a name, eg. in settings from before STATION_NAME, it asks
+        // the API: /stops/<id>, which vbb-rest and efa-proxy have.
+        function showStation(id, name) {
+            document.getElementById('station-id').value = id;
+            document.getElementById('station-name').value = name;
+            document.getElementById('station-search').value = name;
+            document.getElementById('selected-station').textContent =
+                name ? `${name} (ID: ${id})` : `ID: ${id}`;
+            if (!name) {
+                lookupStationName(id);
+            }
+        }
+
+        async function lookupStationName(id) {
+            const api = document.getElementById('api-url').value.trim().replace(/\/+$/, '');
+            try {
+                const response = await fetch(`${api}/stops/${encodeURIComponent(id)}`);
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                const stop = await response.json();
+                // unless another station was selected meanwhile
+                if (stop.name && document.getElementById('station-id').value === id) {
+                    showStation(id, stop.name);
+                }
+            } catch (error) {
+                // eg. in AP mode, without internet: the ID only
+                console.error('Station name lookup failed:', error);
+            }
         }
 
         // Close search results when clicking outside
@@ -825,11 +869,14 @@
                 // a number as before, eg. VBB's 900100003, or a DHID as text,
                 // eg. de:08212:1011 from efa-proxy
                 STATION_ID: stationIdValue(document.getElementById('station-id').value),
+                STATION_NAME: document.getElementById('station-name').value,
                 FILTERED: filtered,
                 WALK_DELAY: parseInt(document.getElementById('walk-delay').value),
                 LANGUAGE: document.getElementById('language').value,
                 FETCH_DELAY: parseInt(document.getElementById('fetch-delay').value),
                 ETA_CORRECTION: parseInt(document.getElementById('eta-correction').value),
+                WARN_DURATION: parseInt(document.getElementById('warn-duration').value),
+                WARN_PAUSE: parseInt(document.getElementById('warn-pause').value),
                 SHOW_BUS: document.getElementById('show-bus').checked,
                 SHOW_TRAM: document.getElementById('show-tram').checked,
                 SHOW_SUBWAY: document.getElementById('show-subway').checked,

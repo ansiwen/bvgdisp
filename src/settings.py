@@ -14,6 +14,9 @@ DEFAULT_SETTINGS = {
     "COLORED": True,
     "SUBWAY_COLORS": True,
     "STATION_ID": 900100003,
+    # only for the web UI, to show which station STATION_ID is: "" makes it
+    # ask the API
+    "STATION_NAME": "",
     "SHOW_BUS": True,
     "SHOW_TRAM": True,
     "SHOW_SUBWAY": True,
@@ -30,6 +33,9 @@ DEFAULT_SETTINGS = {
     # seconds added to the time left before it's floored to minutes: with
     # 45, 0-14 s shows "now", 15-74 s 1', 75 s 2'
     "ETA_CORRECTION": 45,
+    # seconds the warning ticker shows (0: never), and pauses in between
+    "WARN_DURATION": 45,
+    "WARN_PAUSE": 30,
     "PASSWORD_SALT": "e1b917a40fb57d7ee8feb37a626d7ddd",
     "PASSWORD_HASH": "5ab4742e8e8b4cdd1b9df66879fdad290f09a45e5a8de6ce00d5e72eb4bc8048",
 }

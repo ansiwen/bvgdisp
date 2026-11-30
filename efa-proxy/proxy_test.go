@@ -605,6 +605,31 @@ type fakeStops struct{ idx *stationIndex }
 
 func (f fakeStops) search(q string, n int) []stopOut { return f.idx.search(q, n) }
 
+func (f fakeStops) stop(id string) (stopOut, bool) { return f.idx.stop(id) }
+
+// /stops/<id>, for the web UI to show the configured station's name
+func TestStop(t *testing.T) {
+	p, _ := newTestProxy(t)
+	p.stops = fakeStops{testIndex(t)}
+	for _, path := range []string{"/stops/de:08212:1011", "/stops/de:08212:1011/", "/single/stops/de:08212:1011"} {
+		code, body := get(t, p, path)
+		var got stopOut
+		json.Unmarshal(body, &got)
+		if code != 200 || got != (stopOut{"stop", "de:08212:1011", "Marktplatz (Pyramide U)"}) {
+			t.Errorf("%s: status %d: %s", path, code, body)
+		}
+	}
+	for _, path := range []string{"/stops/de:08212:9999", "/stops/7001011", "/stops/de:08212:1011/foo"} {
+		if code, body := get(t, p, path); code != 404 {
+			t.Errorf("%s: status %d: %s, want 404", path, code, body)
+		}
+	}
+	p.stops = noGTFS{}
+	if code, _ := get(t, p, "/stops/de:08212:1011"); code != 404 {
+		t.Errorf("without GTFS: status %d, want 404", code)
+	}
+}
+
 func TestLocationsFromGTFS(t *testing.T) {
 	p, _ := newTestProxy(t)
 	p.stops = fakeStops{testIndex(t)}

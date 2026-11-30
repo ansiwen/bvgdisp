@@ -29,9 +29,10 @@ type colorSource interface {
 	get(name, product string) *lineColor
 }
 
-// stopSource searches stations by name.
+// stopSource searches stations by name, and finds one by its ID.
 type stopSource interface {
 	search(query string, n int) []stopOut
+	stop(id string) (stopOut, bool)
 }
 
 type noGTFS struct{}
@@ -39,6 +40,8 @@ type noGTFS struct{}
 func (noGTFS) get(string, string) *lineColor { return nil }
 
 func (noGTFS) search(string, int) []stopOut { return []stopOut{} }
+
+func (noGTFS) stop(string) (stopOut, bool) { return stopOut{}, false }
 
 // gtfsProductType is the GTFS route_type of a product, to tell apart lines
 // of the same name, eg. KVV's tram E and S-Bahn E.
@@ -118,6 +121,16 @@ func (g *gtfsFeed) search(query string, n int) []stopOut {
 		return []stopOut{}
 	}
 	return idx.search(query, n)
+}
+
+func (g *gtfsFeed) stop(id string) (stopOut, bool) {
+	g.mu.RLock()
+	idx := g.stations
+	g.mu.RUnlock()
+	if idx == nil {
+		return stopOut{}, false
+	}
+	return idx.stop(id)
 }
 
 func (g *gtfsFeed) run() {

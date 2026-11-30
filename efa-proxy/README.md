@@ -48,6 +48,7 @@ With another port (`-listen :9000`), the check needs the same `-listen`: `test: 
 | `GET /stops/<id>/departures?results=14&duration=600&when=<epoch>&bus=false` | departures and warnings, as bvgdisp sends it |
 | `GET /single/stops/<id>/departures?...` | the same, without EFA's assigned stops (see below) |
 | `GET /locations?query=<name>&results=10` | stations, for the web interface's search, like vbb-rest's `/locations` (only stations, see below) |
+| `GET /stops/<id>` | the station, for the web interface to show the name of the station that is set (only stations of the search, see below) |
 | `GET /health` | `ok`, if efa-proxy runs; for the container's health check |
 
 - **`<id>`** can be the numeric stop ID or the DHID, eg. `de:08212:1011`.
@@ -71,12 +72,13 @@ With another port (`-listen :9000`), the check needs the same `-listen`: `test: 
   - EFA's priorities become transport.rest numbers: `normal` is 100, `high` 150, `veryHigh` 200, `low` 50, `veryLow` 25. bvgdisp shows the highest one of at least 100, so low priorities stay off the ticker.
   - Among notices of the same priority, line notices come first, then the one that affects the most departures shown.
   - The text is converted from HTML to one line, and characters the panel's font lacks are replaced, eg. `„“` with `'`.
-  - It is cut at 300 characters (`-max-text`), about one 45-second showing of the ticker.
+  - It is cut at 300 characters (`-max-text`), about one showing of the ticker with bvgdisp's default Warning Duration of 45 seconds.
 - **Line colors** come from `routes.txt` in KVV's GTFS feed, which is CC0. The feed is about 35 MB. efa-proxy checks once a day whether it changed, and keeps only what it uses in `-cache-dir`. Until the first download is done, lines have no color, and bvgdisp uses its colors for the product.
 - **Station search** (`/locations`) searches the stations in `stops.txt` of the same GTFS feed, so only KVV's.
   - Each word of the query has to be the start of a word of the name ("Markt" finds Marktplatz, "Schlossp" Durlach Schlossplatz), or, from 3 letters on, part of one ("platz"). Case, umlauts and ß don't matter ("Muehlburg", "Schloß"), and "KA" stands for Karlsruhe and "Hbf" for Hauptbahnhof.
   - Matches at the start of a word come first, then stations with more platforms.
   - The IDs are the stations' DHIDs, which EFA takes as stop IDs (checked for 55 of KVV's stations).
+  - `/stops/<id>` finds the same stations by their DHIDs, but not by EFA's numeric IDs: for those, the web interface shows only the ID.
   - Before the first download, ie. in the seconds after the first start, or with `-gtfs-url ''`, it finds nothing. EFA's own stop finder isn't used: it only finds whole words ("Markt" finds nothing), and stops all over Europe.
 - **Station names** in the search and in the departures' destinations lose the first of `-name-prefixes` they start with, by default `Karlsruhe, `, `Karlsruhe ` and `KA `: "KA Marktplatz (Pyramide U)" becomes "Marktplatz (Pyramide U)". A place of its own like "Karlsruhe-Durlach" stays. The search still finds "Karlsruhe, Markt". For another city, eg. with EFA-BW, set `-name-prefixes 'Stuttgart, |Stuttgart '`, or `-name-prefixes ''` for none.
 - **Access log:** every request is logged, with the client, the request, the HTTP version, the status, the size, the time and the User-Agent. bvgdisp's requests are HTTP/1.0 with User-Agent `compat`. Behind a reverse proxy like nginx, the client's address comes from `X-Real-IP` or `X-Forwarded-For`, eg. `192.168.1.5 via 127.0.0.1:41234`. `-access-log=false` turns it off, and `-v` also logs every request to EFA.

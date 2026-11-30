@@ -18,7 +18,8 @@ _COL_GAP = const(3)
 
 # widths in pixels of the 1-bit text buffers, multiples of 32, see blit().
 # The longest destination seen was 180 px, the longest warning 1372 px; the
-# ticker shows for _WARN_DURATION_MS at 1 px per frame, about 1350 px.
+# ticker moves 1 px per frame, so in its default WARN_DURATION of 45 s
+# about 1350 px.
 _TEXT_BUF_SZ = const(512)
 _WARN_BUF_SZ = const(4096)
 # a whole HTTP response, headers included. With the default 14 results,
@@ -55,8 +56,9 @@ _WIFI_ROUND_S = const(10)
 _NO_DATA_MS = const(5 * 60 * 1000)
 _NO_DATA_MSGS = {"de": "Keine Verbindung *** ", "en": "No connection *** "}
 _RENDER_CYCLE_MS = const(1000)
-_WARN_DURATION_MS = const(45 * 1000)
-_WARN_PAUSE_MS = const(30 * 1000)
+# WARN_DURATION and WARN_PAUSE, how long the warning ticker shows and how
+# long it pauses, in seconds, are settings. 0 for WARN_DURATION: never.
+_WARN_TIME_MAX = const(3600)
 
 # Colors as tuples (R, G, B)
 _RED = const((120, 0, 0))
@@ -75,7 +77,6 @@ _S_LINE_SZ = const(7)  # the width of _S_LINE
 
 _FRAME_DELAY_MS = const(1000//_FRAME_RATE)
 _DEST_SCROLL_INIT = const(-_FRAME_RATE*_DEST_SCROLL_DELAY)
-_WARN_CYCLE_MS = const(_WARN_DURATION_MS+_WARN_PAUSE_MS)
 _LINE_MIN_WIDTH = const(13)
 # ETA_CORRECTION, the seconds added before flooring the ETA to minutes, is a
 # setting: with 45, it rounds up from 15 s past a full minute
@@ -161,6 +162,10 @@ _h75.start()
 # fail with a NameError.
 _dimming = 10  # 0-10, set by check_night_time_task
 _dest_offset = 0  # x of the DEST column, set by render_task
+# the warning ticker's pause and pause + showing, in ms, set by
+# update_warn_times(), read by the display thread
+_warn_pause_ms = 30 * 1000
+_warn_cycle_ms = 75 * 1000
 _textlines = []  # text row buffers, allocated after banner()
 _dep_data = None  # departures, published by data_fetch_task
 _time_set = False  # RTC was set from a response's Date header
@@ -713,10 +718,12 @@ def display_thread():
             line_width = dest_off - _COL_GAP
             dest_width = disp_width - line_width - _ETA_WIDTH - 2*_COL_GAP
             warn_dt = ticks_diff(t1, t_warn)
-            if warn_dt > _WARN_PAUSE_MS:
-                if warn_dt > _WARN_CYCLE_MS:
+            if warn_dt > _warn_pause_ms:
+                if warn_dt > _warn_cycle_ms:
                     warn_show = False
-                    t_warn = ticks_add(t_warn, _WARN_CYCLE_MS)
+                    # not ticks_add(): after a change of the settings, the
+                    # new cycle starts at once
+                    t_warn = t1
                 else:
                     warn_show = True
             # don't block: render_warn_msg() holds the lock while rendering
@@ -935,6 +942,16 @@ def clear_row(i):
     for lock in locks:
         lock.release()
 
+def update_warn_times():
+    """Set the warning ticker's times from WARN_DURATION and WARN_PAUSE."""
+    global _warn_pause_ms, _warn_cycle_ms
+    pause = settings.get_int("WARN_PAUSE", 0, _WARN_TIME_MAX) * 1000
+    cycle = pause + settings.get_int("WARN_DURATION", 0, _WARN_TIME_MAX) * 1000
+    # the display thread may read the two between these assignments: then
+    # it shows or hides the ticker one frame early or late
+    _warn_pause_ms = pause
+    _warn_cycle_ms = cycle
+
 async def render_task():
     global _dest_offset
     print("render task started")
@@ -946,6 +963,7 @@ async def render_task():
     while _dep_data == None:
         _beats[_B_RENDER] = time.ticks_ms()
         await asyncio.sleep_ms(100)
+    update_warn_times()
     _thread.start_new_thread(display_thread, ())
     _safe_to_fetch.clear()
     t1 = time.ticks_ms()
@@ -966,6 +984,7 @@ async def render_task():
             now = time.time()
             walk_delay = settings.get("WALK_DELAY") * 60
             eta_correction = settings.get_int("ETA_CORRECTION", 0, _ETA_CORRECTION_MAX)
+            update_warn_times()
             new_colored = settings.get("COLORED")
             new_sub_colors = settings.get("SUBWAY_COLORS")
             force_update = (new_colored != colored or new_sub_colors != sub_colors

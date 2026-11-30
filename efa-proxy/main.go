@@ -9,6 +9,7 @@
 //	GET /stops/<id>/departures?results=14&duration=600&when=<epoch>&bus=false
 //	GET /single/stops/<id>/departures?...  without the assigned stops
 //	GET /locations?query=<name>            stop search, for bvgdisp's web UI
+//	GET /stops/<id>                        a station's name, for the web UI
 //	GET /health                            "ok", for the container's health check
 //
 // <id> is EFA's numeric stop ID, eg. 7001011 for Karlsruhe Marktplatz
@@ -206,7 +207,11 @@ func (p *proxy) route(r *http.Request) (any, error) {
 	case strings.HasPrefix(path, "/stops/"):
 		stop, ok := strings.CutSuffix(strings.TrimSuffix(path[len("/stops/"):], "/"), "/departures")
 		if !ok {
-			break
+			// /stops/<id>: the station's name, for bvgdisp's web UI
+			if !stopIDRe.MatchString(stop) {
+				break
+			}
+			return p.stop(stop)
 		}
 		if !stopIDRe.MatchString(stop) {
 			return nil, httpError{400, "bad stop id"}
@@ -237,6 +242,7 @@ const about = `bvgdisp EFA proxy: departures from %s in the transport.rest forma
 GET /stops/<id>/departures?results=14&duration=600&when=<epoch>&bus=false
 GET /single/stops/<id>/departures?...  only this stop, not its assigned ones
 GET /locations?query=<name>
+GET /stops/<id>
 GET /health
 `
 
