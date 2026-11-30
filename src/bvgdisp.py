@@ -57,9 +57,6 @@ _NO_DATA_MSGS = {"de": "Keine Verbindung *** ", "en": "No connection *** "}
 # without a request to the web server
 _AP_RETRY_MS = const(5 * 60 * 1000)
 _RENDER_CYCLE_MS = const(1000)
-# WARN_DURATION and WARN_PAUSE, how long the warning ticker shows and how
-# long it pauses, in seconds, are settings. 0 for WARN_DURATION: never.
-
 # Colors as tuples (R, G, B)
 _RED = const((120, 0, 0))
 _YELLOW = const((255, 180, 0))
@@ -78,10 +75,6 @@ _S_LINE_SZ = const(7)  # the width of _S_LINE
 _FRAME_DELAY_MS = const(1000//_FRAME_RATE)
 _DEST_SCROLL_INIT = const(-_FRAME_RATE*_DEST_SCROLL_DELAY)
 _LINE_MIN_WIDTH = const(13)
-# ETA_CORRECTION, the seconds added before flooring the ETA to minutes, is a
-# setting: with 45, it rounds up from 15 s past a full minute. A negative
-# one also hides a departure that many seconds earlier, as WALK_DELAY does.
-
 # the longest ETA in minutes that eta_text() fits into _ETA_WIDTH, "9h":
 # from 570 it would be "10h". A departure further ahead, possible with
 # WALK_DELAY, isn't shown.
