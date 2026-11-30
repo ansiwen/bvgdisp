@@ -118,17 +118,6 @@ def get(key=None):
     return _settings.get(key, DEFAULT_SETTINGS.get(key))
 
 
-def get_int(key, lo, hi):
-    """Get a setting as an int from lo to hi. The web UI can store null or
-    a wrong type: then it's the default, so this never raises."""
-    v = get(key)
-    try:
-        v = int(v)
-    except (TypeError, ValueError, OverflowError):
-        v = DEFAULT_SETTINGS[key]
-    return min(max(v, lo), hi)
-
-
 def set(key_or_dict, value=None):
     """Set one or more settings and save to file
 

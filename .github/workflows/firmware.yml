@@ -25,6 +25,12 @@ jobs:
           $mp tools/test_settings.py
           $mp -X heapsize=32M tools/frames.py src 10 /dev/null --long
 
+      - name: Test the web UI in a browser
+        run: |
+          npm install --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/test_ui.js
+
   build:
     runs-on: ubuntu-24.04
     permissions:

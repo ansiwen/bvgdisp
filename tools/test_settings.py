@@ -27,6 +27,8 @@ assert g("FILTERED") == []
 assert g("STATION_ID") == "de:08212:1011"
 assert g("ETA_CORRECTION") == 0
 assert g("WARN_PAUSE") == 30
+settings.set({"ETA_CORRECTION": 500, "WARN_DURATION": 99999, "FETCH_DELAY": 9999})
+assert (g("ETA_CORRECTION"), g("WARN_DURATION"), g("FETCH_DELAY")) == (120, 3600, 600)
 settings.set("WALK_DELAY", 7)
 assert g("WALK_DELAY") == 7
 settings.set({"STATION_ID": 900100003, "NOT_A_KEY": 1})
