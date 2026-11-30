@@ -81,8 +81,8 @@ _LINE_MIN_WIDTH = const(13)
 # ETA_CORRECTION, the seconds added before flooring the ETA to minutes, is a
 # setting: with 45, it rounds up from 15 s past a full minute. A negative
 # one also hides a departure that many seconds earlier, as WALK_DELAY does.
-_ETA_CORRECTION_MIN = const(-59)
-_ETA_CORRECTION_MAX = const(59)
+_ETA_CORRECTION_MIN = const(-120)
+_ETA_CORRECTION_MAX = const(120)
 # the longest ETA in minutes that eta_text() fits into _ETA_WIDTH, "9h":
 # from 570 it would be "10h". A departure further ahead, possible with
 # WALK_DELAY, isn't shown.
