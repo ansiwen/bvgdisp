@@ -45,9 +45,19 @@ jobs:
         if: steps.earlier.outputs.run == ''
         run: python3 font/mkfont.py && git diff --exit-code src/font_bvg.py
 
-      - name: Install the toolchain
+      # Arm's release of the compiler, checked against its sha256 and cached
+      # by the action: the same version as Ubuntu 24.04's gcc-arm-none-eabi,
+      # whose install took about 50 s. Pinned by commit, as the action runs
+      # with this job's token; it's v1.14.1.
+      - uses: carlosperate/arm-none-eabi-gcc-action@49f4db4520f840e77ab1e99b24cfac2c540a21b1
         if: steps.earlier.outputs.run == ''
-        run: sudo apt-get update && sudo apt-get install -y cmake gcc-arm-none-eabi libnewlib-arm-none-eabi ccache
+        with:
+          release: '13.2.Rel1'
+
+      # cmake is on the runner image already
+      - name: Install ccache
+        if: steps.earlier.outputs.run == ''
+        run: sudo apt-get update && sudo apt-get install -y ccache
 
       # The pinned dependencies, and picotool and pioasm built for them, only
       # change with firmware/build.sh
@@ -76,6 +86,7 @@ jobs:
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
+          arm-none-eabi-gcc --version | head -1
           ccache -z
           firmware/build.sh
           ccache -s
