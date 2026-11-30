@@ -41,6 +41,10 @@ _BLINK_DELAY_MS = const(600)
 _FETCH_DELAY_MIN = const(5)
 _FETCH_DELAY_MAX = const(600)
 _FETCH_TIMEOUT = const(20)
+# the minutes ahead the API is asked for, with results=14 as the limit
+# that counts: so at night, the first departures of the morning show. Both
+# vbb-rest and efa-proxy only look 10 minutes ahead without a duration.
+_DURATION_MIN = const(600)
 _WIFI_PM = const(0xA11140)  # WiFi power saving off, for some slow APs
 # failed reconnects before the WiFi chip is powered off and on again
 _WIFI_RECONNECTS = const(3)
@@ -76,6 +80,9 @@ _LINE_MIN_WIDTH = const(13)
 # ETA_CORRECTION, the seconds added before flooring the ETA to minutes, is a
 # setting: with 45, it rounds up from 15 s past a full minute
 _ETA_CORRECTION_MAX = const(59)
+# the longest ETA in minutes that eta_text() fits into _ETA_WIDTH, "9h":
+# a departure further ahead, possible with WALK_DELAY, isn't shown
+_ETA_MAX_MIN = const(599)
 
 # Reset the device when the program crashes. Set to False for debugging,
 # to keep the device stopped at the REPL after the backtrace.
@@ -847,6 +854,17 @@ _empty_states = [None, "", "", 0, 0, False, 0, 0]
 # render_row() and clear_row() are native: as bytecode, their frames are
 # too big for the C stack (over 11 words), so every call would allocate
 # them on the heap, which can trigger a gc.collect() on a full heap
+def eta_text(eta):
+    """The ETA column's text for eta minutes: "" for 0 ("now", blinking),
+    minutes up to 99', then whole hours, "1h" to "9h". "100'" (16 px) or
+    "10h" (14 px) wouldn't fit into _ETA_WIDTH; "99'" just does (12 px with
+    the spacing column, which may stick out)."""
+    if not eta:
+        return ""
+    if eta < 100:
+        return "%d'" % eta
+    return "%dh" % (eta // 60)
+
 @micropython.native
 def render_row(i, eta, line, line_size, typ, dest, bg_col, line_width, force, colored, sub_colors):
     """Redraw the changed columns of text row i, each under its own lock.
@@ -856,12 +874,14 @@ def render_row(i, eta, line, line_size, typ, dest, bg_col, line_width, force, co
 
     # render ETA at beginning of textline buffer
     if eta != states[_S_ETA] or force:
-        eta_s = "%d'" % eta if eta else ""
+        eta_s = eta_text(eta)
         eta_size = render_text(eta_s)
         with locks[_S_ETA]:
             clear_cols(tl_buf, _TEXT_BUF_SZ // 8, 0, _ETA_WIDTH)
             if eta_s:
-                render_text(eta_s, tl_buf, _ETA_WIDTH - eta_size + 1, clip=_ETA_WIDTH)
+                # never left of the buffer: render_text() would write a
+                # negative x into the end of it
+                render_text(eta_s, tl_buf, max(_ETA_WIDTH - eta_size + 1, 0), clip=_ETA_WIDTH)
             states[_S_ETA] = eta
             states[_S_BLINKING] = not eta
             if __debug__:
@@ -968,6 +988,8 @@ async def render_task():
 
                 # 0 is "now"; below that only with a negative WALK_DELAY
                 eta_n = max(eta_n // 60, 0)
+                if eta_n > _ETA_MAX_MIN:
+                    continue
 
                 # measured only when the row's line name changes
                 states = _textlines[i][2]
@@ -1131,7 +1153,8 @@ def make_request():
         hostname, port = host.split(":", 1)
         port = int(port)
     # pretty=false: whitespace would take up room in _recv_buf
-    query = "results=14&duration=60&pretty=false&sparse=true&language=" + language()
+    query = "results=14&duration=%d&pretty=false&sparse=true&language=%s" % (
+        _DURATION_MIN, language())
     for product in ("bus", "tram", "subway", "regional", "suburban", "ferry", "express"):
         if not settings.get("SHOW_" + product.upper()):
             query += "&" + product + "=false"

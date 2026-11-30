@@ -6,7 +6,7 @@
 // the subset of the transport.rest (hafas-rest-api) format that bvgdisp
 // parses, over plain HTTP and small enough for the device:
 //
-//	GET /stops/<id>/departures?results=14&duration=60&when=<epoch>&bus=false
+//	GET /stops/<id>/departures?results=14&duration=600&when=<epoch>&bus=false
 //	GET /single/stops/<id>/departures?...  without the assigned stops
 //	GET /locations?query=<name>            stop search, for bvgdisp's web UI
 //
@@ -224,7 +224,7 @@ func (p *proxy) route(r *http.Request) (any, error) {
 
 const about = `bvgdisp EFA proxy: departures from %s in the transport.rest format.
 
-GET /stops/<id>/departures?results=14&duration=60&when=<epoch>&bus=false
+GET /stops/<id>/departures?results=14&duration=600&when=<epoch>&bus=false
 GET /single/stops/<id>/departures?...  only this stop, not its assigned ones
 GET /locations?query=<name>
 `

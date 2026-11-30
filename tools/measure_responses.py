@@ -1,7 +1,7 @@
 # Measures saved API responses, in the MicroPython unix port, for sizing
 # _TEXT_BUF_SZ, _WARN_BUF_SZ and _RECV_BUF_SZ:
 #
-#   curl -o resp.json "http://vbb.a6n.de/stops/900100003/departures?results=14&duration=60&pretty=false&sparse=true&language=de"
+#   curl -o resp.json "http://vbb.a6n.de/stops/900100003/departures?results=14&duration=600&pretty=false&sparse=true&language=de"
 #   micropython tools/measure_responses.py resp.json [more.json ...]
 #
 # It prints the widest destinations and warnings as the display renders

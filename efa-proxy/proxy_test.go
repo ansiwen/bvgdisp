@@ -359,7 +359,7 @@ func TestHTTP10(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	io.WriteString(conn, "GET /stops/7000090/departures?results=14&duration=60&pretty=false&sparse=true&language=de&when=1795967700"+
+	io.WriteString(conn, "GET /stops/7000090/departures?results=14&duration=600&pretty=false&sparse=true&language=de&when=1795967700"+
 		" HTTP/1.0\r\nHost: "+host+"\r\nConnection: close\r\nUser-Agent: compat\r\n\r\n")
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	raw, err := io.ReadAll(conn) // the server closes the connection

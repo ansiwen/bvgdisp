@@ -25,13 +25,13 @@ Then, in bvgdisp's web interface:
 - **API URL**: `http://<server>:8080`.
 - **Station Search** searches through the API URL, so it finds KVV's stops now, eg. "Markt" or "Schlossp". The IDs are DHIDs, eg. `de:08212:1011` for Marktplatz (Pyramide U).
 
-Check a stop: `curl 'http://<server>:8080/stops/7001011/departures?results=14&duration=60&pretty=true'`.
+Check a stop: `curl 'http://<server>:8080/stops/7001011/departures?results=14&duration=600&pretty=true'`.
 
 ## Endpoints
 
 | Request | Answer |
 |---|---|
-| `GET /stops/<id>/departures?results=14&duration=60&when=<epoch>&bus=false` | departures and warnings, as bvgdisp sends it |
+| `GET /stops/<id>/departures?results=14&duration=600&when=<epoch>&bus=false` | departures and warnings, as bvgdisp sends it |
 | `GET /single/stops/<id>/departures?...` | the same, without EFA's assigned stops (see below) |
 | `GET /locations?query=<name>&results=10` | stations, for the web interface's search, like vbb-rest's `/locations` (only stations, see below) |
 
