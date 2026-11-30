@@ -143,7 +143,7 @@ Once connected to your WiFi, access the configuration page at `http://<device-ip
 Settings available:
 - **WiFi SSID / Password** - Your WiFi network credentials
 - **API** - the departures API: VBB (`http://vbb.a6n.de`, the default, a vbb-rest server), KVV (`http://kvv.a6n.de`, an efa-proxy), or any other URL with **Custom...**
-- **Station Search** - Search and select your departure station. It searches through the API URL's `/locations`, which vbb-rest, bvg-rest and efa-proxy all have. The station's name is saved with its ID; for a station saved without it, the page asks the API's `/stops/<id>`, which vbb-rest and efa-proxy have
+- **Station Search** - Search and select your departure station. It searches through the API URL's `/locations`, which vbb-rest, bvg-rest and efa-proxy all have. Only the station's ID is saved: the page shows its name from the API's `/stops/<id>`, which vbb-rest and efa-proxy have, or why it couldn't get it
 - **Filtered Lines** - Hide specific lines (e.g., U5, S8)
 - **Walk Delay** - Time in minutes to walk to the station (hides departures you can't catch)
 - **Language** - German or English, for the warnings and the device's own messages on the display
@@ -166,7 +166,6 @@ Settings are stored in `/settings.json` on the device. Default values:
   "WIFI_PASSWORD": "",
   "API_URL": "http://vbb.a6n.de",
   "STATION_ID": 900100003,
-  "STATION_NAME": "",
   "FILTERED": [],
   "WALK_DELAY": 0,
   "LANGUAGE": "de",

@@ -14,9 +14,6 @@ DEFAULT_SETTINGS = {
     "COLORED": True,
     "SUBWAY_COLORS": True,
     "STATION_ID": 900100003,
-    # only for the web UI, to show which station STATION_ID is: "" makes it
-    # ask the API
-    "STATION_NAME": "",
     "SHOW_BUS": True,
     "SHOW_TRAM": True,
     "SHOW_SUBWAY": True,

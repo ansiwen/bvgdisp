@@ -290,7 +290,6 @@
                     </div>
                     <div class="small-text">Selected Station: <span id="selected-station">None</span></div>
                     <input type="hidden" id="station-id" name="STATION_ID">
-                    <input type="hidden" id="station-name" name="STATION_NAME">
                 </div>
 
                 <div class="form-group">
@@ -659,7 +658,7 @@
                 document.getElementById('wifi-password').value = settings.WIFI_PASSWORD || '';
                 // Only used if API_URL is empty: the device's default, from settings.py
                 setApiUrl(settings.API_URL || 'http://vbb.a6n.de');
-                showStation(String(settings.STATION_ID || '900100003'), settings.STATION_NAME || '');
+                showStation(String(settings.STATION_ID || '900100003'));
                 document.getElementById('walk-delay').value = settings.WALK_DELAY || 0;
                 document.getElementById('language').value = settings.LANGUAGE === 'en' ? 'en' : 'de';
                 // the defaults as in settings.py, also for a stored null
@@ -819,12 +818,11 @@
             document.getElementById('search-results').style.display = 'none';
         }
 
-        // Shows the station, which is saved with its name in STATION_NAME.
-        // Without a name, eg. in settings from before STATION_NAME, it asks
-        // the API: /stops/<id>, which vbb-rest and efa-proxy have.
-        function showStation(id, name) {
+        // Shows the station. Only the ID is saved: without a name, from the
+        // search, it asks the API, /stops/<id>, which vbb-rest and efa-proxy
+        // have, so the name always matches the ID and the API.
+        function showStation(id, name = '') {
             document.getElementById('station-id').value = id;
-            document.getElementById('station-name').value = name;
             document.getElementById('station-search').value = name;
             document.getElementById('selected-station').textContent =
                 name ? `${name} (ID: ${id})` : `ID: ${id} (looking up the name...)`;
@@ -853,10 +851,11 @@
                 // /stops/<id>: the ID, and why there's no name. A network or
                 // CORS error is only the browser's text, eg. "Failed to fetch".
                 console.error('Station name lookup failed:', error);
+                const caption = document.getElementById('selected-station');
+                // unless another station was selected meanwhile
                 if (document.getElementById('station-id').value === id &&
-                        !document.getElementById('station-name').value) {
-                    document.getElementById('selected-station').textContent =
-                        `ID: ${id} (name lookup failed: ${error.message})`;
+                        caption.textContent.endsWith('(looking up the name...)')) {
+                    caption.textContent = `ID: ${id} (name lookup failed: ${error.message})`;
                 }
             }
         }
@@ -903,7 +902,6 @@
                 // a number as before, eg. VBB's 900100003, or a DHID as text,
                 // eg. de:08212:1011 from efa-proxy
                 STATION_ID: stationIdValue(document.getElementById('station-id').value),
-                STATION_NAME: document.getElementById('station-name').value,
                 FILTERED: filtered,
                 WALK_DELAY: parseInt(document.getElementById('walk-delay').value),
                 LANGUAGE: document.getElementById('language').value,
