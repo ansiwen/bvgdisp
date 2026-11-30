@@ -135,11 +135,24 @@ func (g *gtfsFeed) stop(id string) (stopOut, bool) {
 
 func (g *gtfsFeed) run() {
 	for {
-		if err := g.update(context.Background()); err != nil {
+		err := g.update(context.Background())
+		if err != nil {
 			log.Printf("GTFS update failed: %v", err)
 		}
-		time.Sleep(g.interval)
+		time.Sleep(g.nextUpdate(err))
 	}
+}
+
+// retryInterval is how long to wait after a failed update: without it, a
+// start without a network yet would leave out the colors and the stop
+// search for a whole interval.
+const retryInterval = 10 * time.Minute
+
+func (g *gtfsFeed) nextUpdate(err error) time.Duration {
+	if err != nil {
+		return min(g.interval, retryInterval)
+	}
+	return g.interval
 }
 
 type feedFile struct {

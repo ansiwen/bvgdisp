@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -762,5 +763,73 @@ func TestHealth(t *testing.T) {
 	}
 	if err := healthCheck("no-port"); err == nil {
 		t.Errorf("a bad -listen counts as healthy")
+	}
+}
+
+func TestGTFSRetry(t *testing.T) {
+	g := &gtfsFeed{interval: 24 * time.Hour}
+	if d := g.nextUpdate(nil); d != 24*time.Hour {
+		t.Errorf("after success: %v", d)
+	}
+	if d := g.nextUpdate(errors.New("down")); d != retryInterval {
+		t.Errorf("after failure: %v", d)
+	}
+	g.interval = time.Minute
+	if d := g.nextUpdate(errors.New("down")); d != time.Minute {
+		t.Errorf("a short interval stays: %v", d)
+	}
+}
+
+func TestWhenRange(t *testing.T) {
+	p, _ := newTestProxy(t)
+	for when, code := range map[time.Duration]int{
+		-30 * time.Minute: 200, 10 * time.Hour: 200,
+		-2 * time.Hour: 400, 72 * time.Hour: 400,
+	} {
+		target := "/stops/7000090/departures?when=" + itoa(fixtureNow.Add(when).Unix())
+		if got, body := get(t, p, target); got != code {
+			t.Errorf("when %v: status %d, want %d: %s", when, got, code, body)
+		}
+	}
+}
+
+// TestEFARequestLimit checks that no more than maxEFARequests requests to
+// EFA run at once, and that a request waiting for its turn can be cancelled.
+func TestEFARequestLimit(t *testing.T) {
+	var mu sync.Mutex
+	running, peak := 0, 0
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		running++
+		peak = max(peak, running)
+		mu.Unlock()
+		<-release
+		mu.Lock()
+		running--
+		mu.Unlock()
+		io.WriteString(w, "{}")
+	}))
+	defer srv.Close()
+	c := &efaClient{base: srv.URL, http: srv.Client(), sem: make(chan struct{}, maxEFARequests)}
+	var wg sync.WaitGroup
+	for i := 0; i < 3*maxEFARequests; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var v struct{}
+			c.get(context.Background(), "X", url.Values{}, &v)
+		}()
+	}
+	time.Sleep(200 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := c.get(ctx, "X", url.Values{}, new(struct{})); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a waiting request: %v", err)
+	}
+	close(release)
+	wg.Wait()
+	if peak > maxEFARequests {
+		t.Errorf("%d requests at once, max %d", peak, maxEFARequests)
 	}
 }

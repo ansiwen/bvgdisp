@@ -82,7 +82,8 @@ type proxy struct {
 
 func newProxy(cfg config, colors colorSource, stops stopSource) *proxy {
 	efa := &efaClient{base: strings.TrimRight(cfg.efaURL, "/"), userAgent: cfg.userAgent,
-		http: &http.Client{Timeout: cfg.timeout}, verbose: cfg.verbose}
+		http: &http.Client{Timeout: cfg.timeout}, verbose: cfg.verbose,
+		sem: make(chan struct{}, maxEFARequests)}
 	return &proxy{
 		cfg: cfg, efa: efa,
 		dm:      newTTLCache[dmKey, *dmResponse](cfg.cacheTTL),
@@ -220,6 +221,11 @@ func (p *proxy) route(r *http.Request) (any, error) {
 		var err error
 		if dq.when, err = parseWhen(q.Get("when")); err != nil {
 			return nil, err
+		}
+		// each minute of when is a request to EFA of its own, so far-off
+		// values would only fill the cache. bvgdisp sends at most 10 h ahead.
+		if now := p.now(); dq.when != nil && (dq.when.Before(now.Add(-time.Hour)) || dq.when.After(now.Add(48*time.Hour))) {
+			return nil, httpError{400, "when must be within 48 hours"}
 		}
 		if dq.results, err = number(q.Get("results"), "results", 10, 1, 50); err != nil {
 			return nil, err

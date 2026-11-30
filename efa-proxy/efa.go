@@ -20,9 +20,21 @@ type efaClient struct {
 	userAgent string
 	http      *http.Client
 	verbose   bool
+	// limits the requests to EFA that are in flight at once: the proxy is
+	// open to anyone, and each new stop ID or minute is a new request
+	sem chan struct{}
 }
 
+// maxEFARequests is how many requests to EFA run at once.
+const maxEFARequests = 8
+
 func (c *efaClient) get(ctx context.Context, request string, params url.Values, v any) error {
+	select {
+	case c.sem <- struct{}{}:
+		defer func() { <-c.sem }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	params.Set("outputFormat", "rapidJSON")
 	u := c.base + "/" + request + "?" + params.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
