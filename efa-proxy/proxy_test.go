@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -130,7 +131,7 @@ func newTestProxy(t *testing.T) (*proxy, *fakeEFA) {
 	}, fakeColors{
 		"2":  {FG: "#ffffff", BG: "#0069b9"},
 		"S5": {FG: "#000000", BG: "#f39b9a"},
-	})
+	}, noGTFS{})
 	p.now = func() time.Time { return fixtureNow }
 	return p, efa
 }
@@ -452,22 +453,45 @@ func TestValidityNow(t *testing.T) {
 	}
 }
 
-func gtfsZip(t *testing.T, routes string) []byte {
+func gtfsZip(t *testing.T, files map[string]string) []byte {
 	var b bytes.Buffer
 	z := zip.NewWriter(&b)
-	w, _ := z.Create("routes.txt")
-	io.WriteString(w, routes)
+	for name, content := range files {
+		w, _ := z.Create(name)
+		io.WriteString(w, content)
+	}
 	z.Close()
 	return b.Bytes()
 }
 
-func TestGTFSColors(t *testing.T) {
-	feed := gtfsZip(t, "\uFEFFroute_id,agency_id,route_short_name,route_long_name,route_type,route_color,route_text_color\r\n"+
-		"1,02,2,,0,0069B9,FFFFFF\r\n"+
-		"2,01,E,,2,00975f,FFFFFF\r\n"+
-		"3,02,E,,0,e30613,FFFFFF\r\n"+
-		"4,03,RE 1,,2,,\r\n"+
-		"5,04,50,\"Bus, mit Komma\",700,91268f,\r\n")
+// like KVV's: stations are "P" + DHID, with their platforms as children
+const testStops = "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station\r\n" +
+	"Pde:08212:1011,KA Marktplatz (Pyramide U),49.009,8.403,1,\r\n" +
+	"de:08212:1011:1:1,KA Marktplatz (Pyramide U),49.009,8.403,,Pde:08212:1011\r\n" +
+	"de:08212:1011:2:2,KA Marktplatz (Pyramide U),49.009,8.403,,Pde:08212:1011\r\n" +
+	"Pde:08212:1003,KA Marktplatz (Kaiserstraße U),49.009,8.404,1,\r\n" +
+	"de:08212:1003:1:1,KA Marktplatz (Kaiserstraße U),49.009,8.404,,Pde:08212:1003\r\n" +
+	"de:08212:1003:2:2,KA Marktplatz (Kaiserstraße U),49.009,8.404,,Pde:08212:1003\r\n" +
+	"de:08212:1003:3:3,KA Marktplatz (Kaiserstraße U),49.009,8.404,,Pde:08212:1003\r\n" +
+	"Pde:08212:37,KA Europaplatz/Postgalerie (U),49.010,8.395,1,\r\n" +
+	"Pde:08212:17,Durlach Schlossplatz,48.999,8.474,1,\r\n" +
+	"Pde:08212:31,KA Schloss Gottesaue/Musikhochschule,49.004,8.421,1,\r\n" +
+	"Pde:08212:503,KA Mühlburger Tor (Grashofstraße),49.009,8.387,1,\r\n" +
+	"Pde:08212:52,KA Mühlburg Bahnhof,49.008,8.364,1,\r\n" +
+	"Pde:08215:1231,Ettlingen Stadt,48.940,8.408,1,\r\n" +
+	"Pde:08212:90,Karlsruhe Hauptbahnhof,48.994,8.400,1,\r\n" +
+	"Pde:08231:11,Pforzheim ZOB / Hbf,48.893,8.703,1,\r\n"
+
+func TestGTFSFeed(t *testing.T) {
+	feed := gtfsZip(t, map[string]string{
+		"routes.txt": "\uFEFFroute_id,agency_id,route_short_name,route_long_name,route_type,route_color,route_text_color\r\n" +
+			"1,02,2,,0,0069B9,FFFFFF\r\n" +
+			"2,01,E,,2,00975f,FFFFFF\r\n" +
+			"3,02,E,,0,e30613,FFFFFF\r\n" +
+			"4,03,RE 1,,2,,\r\n" +
+			"5,04,50,\"Bus, mit Komma\",700,91268f,\r\n",
+		"stops.txt": testStops,
+	})
 	modified := "Fri, 27 Nov 2026 15:40:51 GMT"
 	var downloads, notModified int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -482,11 +506,16 @@ func TestGTFSColors(t *testing.T) {
 	}))
 	defer srv.Close()
 	dir := t.TempDir()
-	c := newGTFSColors(srv.URL, dir, time.Hour, "test")
-	if err := c.update(context.Background()); err != nil {
+	// colors.json from before 2026-11 has no stations: not used
+	os.WriteFile(filepath.Join(dir, "colors.json"), []byte(`{"lastModified":"`+modified+`","routes":[]}`), 0o644)
+	g := newGTFSFeed(srv.URL, dir, time.Hour, "test")
+	if _, ok := g.search("Markt", 10); ok {
+		t.Errorf("searches before the first download")
+	}
+	if err := g.update(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	check := func(c *gtfsColors) {
+	check := func(g *gtfsFeed) {
 		t.Helper()
 		for _, tc := range []struct {
 			name, product string
@@ -500,20 +529,158 @@ func TestGTFSColors(t *testing.T) {
 			{"RE1", "regional", nil},
 			{"50", "bus", &lineColor{"#ffffff", "#91268f"}}, // extended type 700
 		} {
-			if got := c.get(tc.name, tc.product); !reflect.DeepEqual(got, tc.want) {
+			if got := g.get(tc.name, tc.product); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("%s %s: %v, want %v", tc.name, tc.product, got, tc.want)
 			}
 		}
+		got, ok := g.search("Markt", 10)
+		want := []stopOut{
+			{"stop", "de:08212:1003", "KA Marktplatz (Kaiserstraße U)"}, // more platforms
+			{"stop", "de:08212:1011", "KA Marktplatz (Pyramide U)"},
+		}
+		if !ok || !reflect.DeepEqual(got, want) {
+			t.Errorf("search Markt: %v %v", ok, got)
+		}
 	}
-	check(c)
+	check(g)
 	// a restart: from the file, then only a check for a new feed
-	c2 := newGTFSColors(srv.URL, dir, time.Hour, "test")
-	check(c2)
-	if err := c2.update(context.Background()); err != nil {
+	g2 := newGTFSFeed(srv.URL, dir, time.Hour, "test")
+	check(g2)
+	if err := g2.update(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	check(c2)
+	check(g2)
 	if downloads != 1 || notModified != 1 {
 		t.Errorf("%d downloads, %d not modified, want 1 and 1", downloads, notModified)
+	}
+}
+
+func testIndex(t *testing.T) *stationIndex {
+	z, err := zip.NewReader(bytes.NewReader(gtfsZip(t, map[string]string{"stops.txt": testStops})),
+		int64(len(gtfsZip(t, map[string]string{"stops.txt": testStops}))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stations, err := readStations(z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newStationIndex(stations)
+}
+
+// the cases from setting up kvv.a6n.de, 2026-11-30
+func TestStationSearch(t *testing.T) {
+	idx := testIndex(t)
+	names := func(q string) []string {
+		var out []string
+		for _, s := range idx.search(q, 10) {
+			out = append(out, s.Name)
+		}
+		return out
+	}
+	for q, want := range map[string][]string{
+		"Markt":            {"KA Marktplatz (Kaiserstraße U)", "KA Marktplatz (Pyramide U)"},
+		"Marktplatz":       {"KA Marktplatz (Kaiserstraße U)", "KA Marktplatz (Pyramide U)"},
+		"Karlsruhe, Markt": {"KA Marktplatz (Kaiserstraße U)", "KA Marktplatz (Pyramide U)"},
+		"markt pyr":        {"KA Marktplatz (Pyramide U)"},
+		"Euro":             {"KA Europaplatz/Postgalerie (U)"},
+		"Europ":            {"KA Europaplatz/Postgalerie (U)"},
+		"Schloss":          {"Durlach Schlossplatz", "KA Schloss Gottesaue/Musikhochschule"},
+		"Schloß":           {"Durlach Schlossplatz", "KA Schloss Gottesaue/Musikhochschule"},
+		"Schlossp":         {"Durlach Schlossplatz"},
+		"durlach schl":     {"Durlach Schlossplatz"},
+		"Mühlburg":         {"KA Mühlburg Bahnhof", "KA Mühlburger Tor (Grashofstraße)"},
+		"Muehlb":           {"KA Mühlburg Bahnhof", "KA Mühlburger Tor (Grashofstraße)"},
+		"muhlburger":       {"KA Mühlburger Tor (Grashofstraße)"},
+		// part of a word: after the ones that start with it, here none
+		"platz": {"KA Marktplatz (Kaiserstraße U)", "KA Marktplatz (Pyramide U)",
+			"Durlach Schlossplatz", "KA Europaplatz/Postgalerie (U)"},
+		"Karlsruhe Hbf":       {"Karlsruhe Hauptbahnhof"},
+		"Pforzheim Hauptbahn": {"Pforzheim ZOB / Hbf"},
+		"Vine":                nil, // Berlin's U Vinetastr. isn't KVV's
+		"Vinet":               nil,
+		"pl":                  nil, // too short for part of a word
+		", ":                  nil,
+	} {
+		if got := names(q); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %q, want %q", q, got, want)
+		}
+	}
+	if got := idx.search("Ettlingen", 10); len(got) != 1 || got[0].ID != "de:08215:1231" {
+		t.Errorf("Ettlingen: %v, want the DHID without the P", got)
+	}
+	if got := idx.search("KA", 3); len(got) != 3 {
+		t.Errorf("KA with n=3: %d results", len(got))
+	}
+}
+
+func TestReadStationsWithoutStations(t *testing.T) {
+	// a feed whose stops have no parent stations: the stops themselves
+	b := gtfsZip(t, map[string]string{"stops.txt": "stop_id,stop_name\n1234,Bahnhof\n1235,Markt\n"})
+	z, _ := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	stations, err := readStations(z)
+	if err != nil || !reflect.DeepEqual(stations, []station{{"1234", "Bahnhof", 0}, {"1235", "Markt", 0}}) {
+		t.Errorf("%v %v", stations, err)
+	}
+}
+
+type fakeStops struct{ idx *stationIndex }
+
+func (f fakeStops) search(q string, n int) ([]stopOut, bool) { return f.idx.search(q, n), true }
+
+func TestLocationsFromGTFS(t *testing.T) {
+	p, efa := newTestProxy(t)
+	p.stops = fakeStops{testIndex(t)}
+	code, body := get(t, p, "/locations?query=Schlossp&results=10&addresses=false&poi=false")
+	var got []stopOut
+	json.Unmarshal(body, &got)
+	if code != 200 || !reflect.DeepEqual(got, []stopOut{{"stop", "de:08212:17", "Durlach Schlossplatz"}}) {
+		t.Errorf("status %d: %s", code, body)
+	}
+	if n := efa.count("XML_STOPFINDER_REQUEST"); n != 0 {
+		t.Errorf("asked EFA's stop finder %d times", n)
+	}
+	// the station's DHID works for the departures
+	if code, _ := get(t, p, "/stops/de:08212:17/departures"); code != 200 {
+		t.Errorf("departures by DHID: status %d", code)
+	}
+}
+
+func TestAccessLog(t *testing.T) {
+	p, _ := newTestProxy(t)
+	p.cfg.accessLog = true
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+	r := httptest.NewRequest("GET", "/stops/7000090/departures?results=2", nil)
+	r.Proto = "HTTP/1.0"
+	r.Header.Set("User-Agent", "compat")
+	r.Header.Set("X-Real-IP", "192.168.1.5")
+	p.ServeHTTP(httptest.NewRecorder(), r)
+	get(t, p, "/nope")
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	var access []string
+	for _, l := range lines {
+		if strings.Contains(l, `"GET `) {
+			access = append(access, l)
+		}
+	}
+	if len(access) != 2 {
+		t.Fatalf("access log:\n%s", buf.String())
+	}
+	for _, want := range []string{"192.168.1.5 via 192.0.2.1:1234", `"GET /stops/7000090/departures?results=2 HTTP/1.0" 200 `, ` B `, ` ms "compat"`} {
+		if !strings.Contains(access[0], want) {
+			t.Errorf("%q lacks %q", access[0], want)
+		}
+	}
+	if !strings.Contains(access[1], `"GET /nope HTTP/1.1" 404 `) {
+		t.Errorf("%q", access[1])
+	}
+	// off: nothing
+	buf.Reset()
+	p.cfg.accessLog = false
+	get(t, p, "/nope")
+	if strings.Contains(buf.String(), "/nope") {
+		t.Errorf("logged with -access-log=false: %s", buf.String())
 	}
 }

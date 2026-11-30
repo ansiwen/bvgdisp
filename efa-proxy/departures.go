@@ -251,10 +251,16 @@ type stopOut struct {
 	Name string `json:"name"`
 }
 
-// locations searches stops by name, for the web UI of bvgdisp. It only
-// returns stops with a numeric ID, because the web UI stores it as a
-// number.
+// locations searches stops by name, for the web UI of bvgdisp: in the
+// stations of the GTFS feed, by the start of their words, or else, eg.
+// before the first download or without -gtfs-url, with EFA's stop finder.
+// That one only finds whole words, and stops all over Europe.
 func (p *proxy) locations(ctx context.Context, query string, results int) ([]stopOut, error) {
+	if stops, ok := p.stops.search(query, results); ok {
+		return stops, nil
+	}
+	// only stops with a numeric ID, as up to 2026-11 the web UI stored the
+	// ID as a number
 	var d stopfinderResponse
 	err := p.efa.get(ctx, "XML_STOPFINDER_REQUEST", url.Values{
 		"type_sf": {"any"}, "name_sf": {query}, "anyObjFilter_sf": {"2"},

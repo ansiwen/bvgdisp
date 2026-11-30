@@ -15,8 +15,9 @@
 //
 // The departure monitor leaves out when its notices are valid, so they are
 // looked up one by one with the ADDINFO request, and the ticker shows only
-// the ones valid now. Line colors come from the GTFS feed of the transport
-// association (-gtfs-url). See README.md.
+// the ones valid now. Line colors and the stations for /locations come
+// from the GTFS feed of the transport association (-gtfs-url). See
+// README.md.
 package main
 
 import (
@@ -60,7 +61,8 @@ type config struct {
 	limit     int
 	maxText   int
 	userAgent string
-	verbose   bool
+	verbose   bool // log EFA's requests
+	accessLog bool
 }
 
 type proxy struct {
@@ -69,10 +71,11 @@ type proxy struct {
 	dm      *ttlCache[dmKey, *dmResponse]
 	notices *notices
 	colors  colorSource
+	stops   stopSource
 	now     func() time.Time
 }
 
-func newProxy(cfg config, colors colorSource) *proxy {
+func newProxy(cfg config, colors colorSource, stops stopSource) *proxy {
 	efa := &efaClient{base: strings.TrimRight(cfg.efaURL, "/"), userAgent: cfg.userAgent,
 		http: &http.Client{Timeout: cfg.timeout}, verbose: cfg.verbose}
 	return &proxy{
@@ -80,6 +83,7 @@ func newProxy(cfg config, colors colorSource) *proxy {
 		dm:      newTTLCache[dmKey, *dmResponse](cfg.cacheTTL),
 		notices: newNotices(efa, cfg.infoTTL, min(cfg.timeout, 5*time.Second)),
 		colors:  colors,
+		stops:   stops,
 		now:     time.Now,
 	}
 }
@@ -93,9 +97,51 @@ func (e httpError) Error() string { return e.msg }
 
 var stopIDRe = regexp.MustCompile(`^[\w:.-]{1,64}$`)
 
+// statusWriter remembers the status and size of a response, for the
+// access log.
+type statusWriter struct {
+	http.ResponseWriter
+	status, size int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	n, err := w.ResponseWriter.Write(b)
+	w.size += n
+	return n, err
+}
+
+// client returns the client's address for the log: behind a reverse proxy
+// like nginx, the one it passes on, and the proxy's.
+func client(r *http.Request) string {
+	if ip := r.Header.Get("X-Real-IP"); ip != "" {
+		return ip + " via " + r.RemoteAddr
+	}
+	if f := r.Header.Get("X-Forwarded-For"); f != "" {
+		first, _, _ := strings.Cut(f, ",")
+		return strings.TrimSpace(first) + " via " + r.RemoteAddr
+	}
+	return r.RemoteAddr
+}
+
 func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if p.cfg.verbose {
-		log.Printf("%s %s %s", r.RemoteAddr, r.Method, r.URL)
+	if p.cfg.accessLog {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w}
+		w = sw
+		// eg. 192.168.1.5 via 127.0.0.1:41234 "GET /stops/7001011/departures?... HTTP/1.0"
+		// 200 2683 B 312 ms "compat" (bvgdisp's User-Agent)
+		defer func() {
+			log.Printf("%s \"%s %s %s\" %d %d B %d ms %q", client(r), r.Method, r.URL.RequestURI(),
+				r.Proto, sw.status, sw.size, time.Since(start).Milliseconds(), r.UserAgent())
+		}()
 	}
 	switch r.Method {
 	case http.MethodOptions: // CORS preflight
@@ -262,9 +308,9 @@ func main() {
 	var cfg config
 	listen := flag.String("listen", ":8080", "address to listen on")
 	flag.StringVar(&cfg.efaURL, "efa-url", kvvEFA, "EFA base URL, without the request name")
-	gtfsURL := flag.String("gtfs-url", kvvGTFS, "GTFS feed for the line colors, empty for none")
+	gtfsURL := flag.String("gtfs-url", kvvGTFS, "GTFS feed for the line colors and the stop search, empty for none")
 	gtfsInterval := flag.Duration("gtfs-interval", 24*time.Hour, "how often to check for a new GTFS feed")
-	cacheDir := flag.String("cache-dir", defaultCacheDir(), "where to keep the line colors, empty for nowhere")
+	cacheDir := flag.String("cache-dir", defaultCacheDir(), "where to keep the GTFS data, empty for nowhere")
 	flag.DurationVar(&cfg.cacheTTL, "cache-ttl", 30*time.Second, "how long to reuse a departure monitor response")
 	flag.DurationVar(&cfg.infoTTL, "info-ttl", 10*time.Minute, "how long to reuse a looked up notice")
 	flag.IntVar(&cfg.limit, "limit", 40, "departures to ask EFA for, before filtering")
@@ -273,20 +319,22 @@ func main() {
 	flag.IntVar(&cfg.maxText, "max-text", 300, "characters of a ticker message, summary included (max. 900)")
 	flag.DurationVar(&cfg.timeout, "timeout", 10*time.Second, "how long to wait for EFA (bvgdisp waits 20 s for us)")
 	flag.StringVar(&cfg.userAgent, "user-agent", "bvgdisp-efa-proxy/1.0 (+https://github.com/ansiwen/bvgdisp)", "User-Agent for EFA and GTFS requests")
-	flag.BoolVar(&cfg.verbose, "v", false, "log every request")
+	flag.BoolVar(&cfg.accessLog, "access-log", true, "log every request to the proxy")
+	flag.BoolVar(&cfg.verbose, "v", false, "also log every request to EFA")
 	flag.Parse()
 	cfg.maxText = max(40, min(cfg.maxText, 900))
 	cfg.limit = max(1, cfg.limit)
 
-	var colors colorSource = noColors{}
+	var colors colorSource = noGTFS{}
+	var stops stopSource = noGTFS{}
 	if *gtfsURL != "" {
-		c := newGTFSColors(*gtfsURL, *cacheDir, *gtfsInterval, cfg.userAgent)
-		go c.run()
-		colors = c
+		feed := newGTFSFeed(*gtfsURL, *cacheDir, *gtfsInterval, cfg.userAgent)
+		go feed.run()
+		colors, stops = feed, feed
 	}
 	srv := &http.Server{
 		Addr:              *listen,
-		Handler:           newProxy(cfg, colors),
+		Handler:           newProxy(cfg, colors, stops),
 		ReadHeaderTimeout: 10 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,

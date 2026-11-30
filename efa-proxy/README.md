@@ -23,7 +23,7 @@ cd efa-proxy && go build && ./efa-proxy -listen :8080
 Then, in bvgdisp's web interface:
 
 - **API URL**: `http://<server>:8080`.
-- **Station Search** searches through the API URL, so it finds KVV's stops now. The IDs are EFA's numeric stop IDs, eg. `7001011` for Karlsruhe Marktplatz (Pyramide U).
+- **Station Search** searches through the API URL, so it finds KVV's stops now, eg. "Markt" or "Schlossp". The IDs are DHIDs, eg. `de:08212:1011` for KA Marktplatz (Pyramide U).
 
 Check a stop: `curl 'http://<server>:8080/stops/7001011/departures?results=14&duration=60&pretty=true'`.
 
@@ -33,7 +33,7 @@ Check a stop: `curl 'http://<server>:8080/stops/7001011/departures?results=14&du
 |---|---|
 | `GET /stops/<id>/departures?results=14&duration=60&when=<epoch>&bus=false` | departures and warnings, as bvgdisp sends it |
 | `GET /single/stops/<id>/departures?...` | the same, without EFA's assigned stops (see below) |
-| `GET /locations?query=<name>&results=10` | stops, for the web interface's search, like vbb-rest's `/locations` (only stops) |
+| `GET /locations?query=<name>&results=10` | stations, for the web interface's search, like vbb-rest's `/locations` (only stations, see below) |
 
 - **`<id>`** can be the numeric stop ID or the DHID, eg. `de:08212:1011`.
 - **`when`** is epoch seconds or ISO 8601; it defaults to now.
@@ -57,7 +57,13 @@ Check a stop: `curl 'http://<server>:8080/stops/7001011/departures?results=14&du
   - Among notices of the same priority, line notices come first, then the one that affects the most departures shown.
   - The text is converted from HTML to one line, and characters the panel's font lacks are replaced, eg. `„“` with `'`.
   - It is cut at 300 characters (`-max-text`), about one 45-second showing of the ticker.
-- **Line colors** come from `routes.txt` in KVV's GTFS feed, which is CC0. The feed is about 35 MB. efa-proxy checks once a day whether it changed, and keeps only the colors in `-cache-dir`. Until the first download is done, lines have no color, and bvgdisp uses its colors for the product.
+- **Line colors** come from `routes.txt` in KVV's GTFS feed, which is CC0. The feed is about 35 MB. efa-proxy checks once a day whether it changed, and keeps only what it uses in `-cache-dir`. Until the first download is done, lines have no color, and bvgdisp uses its colors for the product.
+- **Station search** (`/locations`) searches the stations in `stops.txt` of the same GTFS feed, so only KVV's.
+  - Each word of the query has to be the start of a word of the name ("Markt" finds Marktplatz, "Schlossp" Durlach Schlossplatz), or, from 3 letters on, part of one ("platz"). Case, umlauts and ß don't matter ("Muehlburg", "Schloß"), and "KA" stands for Karlsruhe and "Hbf" for Hauptbahnhof.
+  - Matches at the start of a word come first, then stations with more platforms.
+  - The IDs are the stations' DHIDs, which EFA takes as stop IDs (checked for 55 of KVV's stations).
+  - Before the first download, or with `-gtfs-url ''`, it asks EFA's stop finder instead. That one only finds whole words ("Markt" finds nothing), and stops all over Europe.
+- **Access log:** every request is logged, with the client, the request, the HTTP version, the status, the size, the time and the User-Agent. bvgdisp's requests are HTTP/1.0 with User-Agent `compat`. Behind a reverse proxy like nginx, the client's address comes from `X-Real-IP` or `X-Forwarded-For`, eg. `192.168.1.5 via 127.0.0.1:41234`. `-access-log=false` turns it off, and `-v` also logs every request to EFA.
 - **Caching:** a departure monitor answer is reused for 30 seconds (`-cache-ttl`), so several displays and bvgdisp's fetch every 10 seconds cost one EFA request per stop and minute.
 - **Response time:** EFA requests time out after 10 seconds (`-timeout`), and notice lookups after 5 seconds, in parallel, so that a response stays within bvgdisp's 20-second timeout.
 
