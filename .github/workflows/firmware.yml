@@ -9,6 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write   # to attach the uf2 to a release on tags and master-latest
+      actions: read     # to download the uf2 of an earlier run
     # builds of master one after the other, so that an older one can't
     # replace a newer one in master-latest
     concurrency:
@@ -18,20 +19,45 @@ jobs:
         with:
           fetch-depth: 0   # for the version in the REPL banner
 
+      # master is fast-forwarded to branches that were built already: reuse
+      # the uf2 of a successful push run of the same commit instead of
+      # building it again. Not for tags: the firmware has the version from
+      # git describe, which a new tag changes. Not from pull_request runs:
+      # they build a merge commit.
+      - name: Look for a build of this commit
+        id: earlier
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/firmware.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" \
+            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID)][0].id // empty") || run=
+          if [ -n "$run" ] && gh run download "$run" -n bvgdisp-i75w_rp2350 -D firmware/dist; then
+            echo "Reusing the firmware of run $run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+          else
+            echo "No earlier build of $GITHUB_SHA: building it"
+            rm -rf firmware/dist
+          fi
+
       # src/font_bvg.py is generated from font/font_small.py
       - name: Check that src/font_bvg.py is up to date
+        if: steps.earlier.outputs.run == ''
         run: python3 font/mkfont.py && git diff --exit-code src/font_bvg.py
 
       - name: Install the toolchain
+        if: steps.earlier.outputs.run == ''
         run: sudo apt-get update && sudo apt-get install -y cmake gcc-arm-none-eabi libnewlib-arm-none-eabi
 
       # The pinned dependencies only change with firmware/build.sh
       - uses: actions/cache@v6
+        if: steps.earlier.outputs.run == ''
         with:
           path: firmware/.deps
           key: deps-${{ hashFiles('firmware/build.sh') }}
 
       - name: Build
+        if: steps.earlier.outputs.run == ''
         run: firmware/build.sh
 
       - uses: actions/upload-artifact@v7
