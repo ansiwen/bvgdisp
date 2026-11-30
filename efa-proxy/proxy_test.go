@@ -694,3 +694,48 @@ func TestShortName(t *testing.T) {
 		t.Errorf("without prefixes: %q", got)
 	}
 }
+
+func TestHealth(t *testing.T) {
+	p, efa := newTestProxy(t)
+	p.cfg.accessLog = true
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+	code, body := get(t, p, "/health")
+	if code != 200 || string(body) != "ok\n" {
+		t.Errorf("status %d: %q", code, body)
+	}
+	if len(efa.requests) != 0 {
+		t.Errorf("/health asked EFA")
+	}
+	if strings.Contains(buf.String(), "/health") {
+		t.Errorf("a healthy check is logged: %s", buf.String())
+	}
+
+	srv := httptest.NewServer(p)
+	defer srv.Close()
+	listen := srv.Listener.Addr().String() // 127.0.0.1:<port>
+	if err := healthCheck(listen); err != nil {
+		t.Errorf("healthy proxy: %v", err)
+	}
+	_, port, _ := net.SplitHostPort(listen)
+	if err := healthCheck(":" + port); err != nil {
+		t.Errorf("-listen :%s: %v", port, err)
+	}
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "broken", 500)
+	}))
+	defer bad.Close()
+	if err := healthCheck(bad.Listener.Addr().String()); err == nil {
+		t.Errorf("500 counts as healthy")
+	}
+	closed := httptest.NewServer(http.NotFoundHandler())
+	addr := closed.Listener.Addr().String()
+	closed.Close()
+	if err := healthCheck(addr); err == nil {
+		t.Errorf("a closed port counts as healthy")
+	}
+	if err := healthCheck("no-port"); err == nil {
+		t.Errorf("a bad -listen counts as healthy")
+	}
+}

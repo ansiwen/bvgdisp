@@ -19,4 +19,8 @@ COPY --from=build /efa-proxy /efa-proxy
 COPY --from=build --chown=65532:65532 /cache /cache
 VOLUME /cache
 EXPOSE 8080
+# that the proxy answers on its port; with another -listen, override it
+# (compose: healthcheck: test: ["CMD", "/efa-proxy", "-health", "-listen", ":9000"])
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/efa-proxy", "-health"]
 ENTRYPOINT ["/efa-proxy", "-cache-dir", "/cache"]

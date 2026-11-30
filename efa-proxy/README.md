@@ -27,6 +27,20 @@ Then, in bvgdisp's web interface:
 
 Check a stop: `curl 'http://<server>:8080/stops/7001011/departures?results=14&duration=600&pretty=true'`.
 
+### Health check
+
+The image has a `HEALTHCHECK`: every 30 seconds, `/efa-proxy -health` asks the running proxy for `/health`. It only checks that efa-proxy answers, not EFA: an EFA outage is no reason to restart it, and bvgdisp gets a 502 meanwhile. Healthy checks aren't in the access log.
+
+The image has no shell, so a check of your own has to be the exec form, eg. in Docker Compose:
+
+```yaml
+    healthcheck:
+      test: ["CMD", "/efa-proxy", "-health"]
+      interval: 30s
+```
+
+With another port (`-listen :9000`), the check needs the same `-listen`: `test: ["CMD", "/efa-proxy", "-health", "-listen", ":9000"]`. `docker run --health-cmd` can't do that, as it always runs the command in a shell.
+
 ## Endpoints
 
 | Request | Answer |
@@ -34,6 +48,7 @@ Check a stop: `curl 'http://<server>:8080/stops/7001011/departures?results=14&du
 | `GET /stops/<id>/departures?results=14&duration=600&when=<epoch>&bus=false` | departures and warnings, as bvgdisp sends it |
 | `GET /single/stops/<id>/departures?...` | the same, without EFA's assigned stops (see below) |
 | `GET /locations?query=<name>&results=10` | stations, for the web interface's search, like vbb-rest's `/locations` (only stations, see below) |
+| `GET /health` | `ok`, if efa-proxy runs; for the container's health check |
 
 - **`<id>`** can be the numeric stop ID or the DHID, eg. `de:08212:1011`.
 - **`when`** is epoch seconds or ISO 8601; it defaults to now.

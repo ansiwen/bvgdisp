@@ -27,6 +27,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -141,6 +142,10 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// eg. 192.168.1.5 via 127.0.0.1:41234 "GET /stops/7001011/departures?... HTTP/1.0"
 		// 200 2683 B 312 ms "compat" (bvgdisp's User-Agent)
 		defer func() {
+			// the container's health check, every 30 s, only when it fails
+			if r.URL.Path == "/health" && sw.status == http.StatusOK {
+				return
+			}
 			log.Printf("%s \"%s %s %s\" %d %d B %d ms %q", client(r), r.Method, r.URL.RequestURI(),
 				r.Proto, sw.status, sw.size, time.Since(start).Milliseconds(), r.UserAgent())
 		}()
@@ -181,6 +186,10 @@ func (p *proxy) route(r *http.Request) (any, error) {
 	switch {
 	case path == "/":
 		return fmt.Sprintf(about, p.cfg.efaURL), nil
+	case path == "/health":
+		// that the proxy answers, without asking EFA: an EFA outage isn't a
+		// reason to restart it
+		return "ok\n", nil
 	case path == "/locations" || path == "/locations/":
 		// as hafas-rest-api's, eg. vbb-rest's, but only stops: bvgdisp's
 		// web UI asks with addresses=false&poi=false anyway
@@ -298,6 +307,27 @@ func (p *proxy) send(w http.ResponseWriter, code int, ctype string, body []byte)
 	w.Write(body)
 }
 
+// healthCheck asks the proxy listening on listen, eg. ":8080", for /health.
+func healthCheck(listen string) error {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return err
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get("http://" + net.JoinHostPort(host, port) + "/health")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return errors.New(resp.Status)
+	}
+	return nil
+}
+
 func defaultCacheDir() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {
@@ -325,7 +355,15 @@ func main() {
 	namePrefixes := flag.String("name-prefixes", "Karlsruhe, |Karlsruhe |KA ",
 		"removed from the start of station names, separated by |, the first that fits; empty for none")
 	flag.BoolVar(&cfg.verbose, "v", false, "also log every request to EFA")
+	health := flag.Bool("health", false, "check that the proxy on -listen answers, exit with 0 if so, else 1: for the container's HEALTHCHECK")
 	flag.Parse()
+	if *health {
+		if err := healthCheck(*listen); err != nil {
+			fmt.Fprintln(os.Stderr, "unhealthy:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	cfg.maxText = max(40, min(cfg.maxText, 900))
 	cfg.limit = max(1, cfg.limit)
 	for _, prefix := range strings.Split(*namePrefixes, "|") {
