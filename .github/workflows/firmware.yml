@@ -23,6 +23,7 @@ jobs:
           mp=tools/.deps/micropython/ports/unix/build-standard/micropython
           $mp tools/test_web.py
           $mp tools/test_settings.py
+          python3 tools/test_wifi_password.py
           $mp -X heapsize=32M tools/frames.py src 10 /dev/null --long
 
       - name: Test the web UI in a browser
