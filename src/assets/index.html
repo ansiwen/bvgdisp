@@ -827,7 +827,7 @@
             document.getElementById('station-name').value = name;
             document.getElementById('station-search').value = name;
             document.getElementById('selected-station').textContent =
-                name ? `${name} (ID: ${id})` : `ID: ${id}`;
+                name ? `${name} (ID: ${id})` : `ID: ${id} (looking up the name...)`;
             if (!name) {
                 lookupStationName(id);
             }
@@ -841,13 +841,23 @@
                     throw new Error(`HTTP ${response.status}`);
                 }
                 const stop = await response.json();
+                if (!stop.name) {
+                    throw new Error('no name in the answer');
+                }
                 // unless another station was selected meanwhile
-                if (stop.name && document.getElementById('station-id').value === id) {
+                if (document.getElementById('station-id').value === id) {
                     showStation(id, stop.name);
                 }
             } catch (error) {
-                // eg. in AP mode, without internet: the ID only
+                // eg. in AP mode, without internet, or an API without
+                // /stops/<id>: the ID, and why there's no name. A network or
+                // CORS error is only the browser's text, eg. "Failed to fetch".
                 console.error('Station name lookup failed:', error);
+                if (document.getElementById('station-id').value === id &&
+                        !document.getElementById('station-name').value) {
+                    document.getElementById('selected-station').textContent =
+                        `ID: ${id} (name lookup failed: ${error.message})`;
+                }
             }
         }
 
