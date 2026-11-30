@@ -17,9 +17,9 @@ BVG (Berlin transit) departure display: a Raspberry Pi Pico W / Pico 2 W (usuall
 
 - `src/main.py`: only `import bvgdisp`.
 - `src/bvgdisp.py`: everything except the web UI. It runs at import time: display setup → `banner()` → `asyncio.run(main())`. After a crash it logs the backtrace and resets the device, unless `_RESET_ON_CRASH` is `False` (for debugging).
-- `src/settings.py`: settings dict merged over `DEFAULT_SETTINGS`. `set()` writes to flash and raises a flag that `check()` reads and clears. Only keys already in `DEFAULT_SETTINGS` are accepted, so **a new setting must be added there first**.
+- `src/settings.py`: settings dict merged over `DEFAULT_SETTINGS`. `set()` writes to flash and raises a flag that `check()` reads and clears. Only keys already in `DEFAULT_SETTINGS` are accepted, so **a new setting must be added there first**. `set()` and the loading clean every value (`_clean()`): an int setting needs its range in `_RANGES`, any other must have the type of its default; an invalid value keeps the old one. So the code can read settings without checks.
 - `src/crashlog.py`: timestamped backtraces, appended to `/crash.log` on flash.
-- `src/web_server.py`: a hand-rolled asyncio HTTP server. The whole config SPA is `src/assets/index.html`, sent from flash in 1 KB chunks so it never sits in RAM. JSON API: `/api/auth/{challenge,login,logout,password}`, `/api/settings` (GET/POST), `/api/restart`. Auth is challenge-response: the client sends `SHA256(PASSWORD_HASH + nonce)`, gets a session token, and sends it back in the `X-Session` header. The default password is `BVGdisp`.
+- `src/web_server.py`: a hand-rolled asyncio HTTP server. The whole config SPA is `src/assets/index.html`, sent from flash in 1 KB chunks so it never sits in RAM. JSON API: `/api/auth/{challenge,login,logout,password}`, `/api/settings` (GET/POST), `/api/restart`. `GET /api/settings` never sends `WIFI_PASSWORD` (the setup network is open, the default password public); the page sends one only when typed or when the SSID changes. Requests time out after 10 s. Auth is challenge-response: the client sends `SHA256(PASSWORD_HASH + nonce)`, gets a session token, and sends it back in the `X-Session` header. The default password is `BVGdisp`.
 - `font/font_small.py`: the source of the custom 8px bitmap font, as readable bitmaps. A missing glyph is skipped, so add glyphs here for new umlauts or symbols, then run `python3 font/mkfont.py`. It generates `src/font_bvg.py`, the font as `bytes` tables for `render_text()`, which stay in flash when frozen. CI fails if the generated file is out of date.
 - `src/hw_conf.py`: picks the panel size (`DISPLAY_INTERSTATE75_*`) and `COLOR_ORDER`. `PANEL` selects the `Hub75SPWM` driver for panels with S-PWM chips, with the chip registers from the optional `SPWM_PROFILE` and the wiring from the optional `SPWM_LANES` and `SPWM_ROW_DRIVER`. This is per-device configuration.
 - `src/assetfiles.py`: opens the files in `src/assets/`, from the device or the firmware.
@@ -46,9 +46,9 @@ Data structures and sync:
 - Colors are `(R, G, B)` tuples. `make_pen()` turns one into a pen, an RGB888 int, with the dimming applied. ETA, DEST and the ticker are drawn in `_pen_bvg`, which `check_night_time_task` updates with the dimming; each row keeps its LINE pen in `states`. Draw on the display itself through `set_pen(disp, color)`.
 - `render_text(s, buf=None, ...)` with `buf=None` only measures text width.
 
-Layout: on 64 px panels the rows start at y=1 with a 9 px pitch. On 32 px panels they start at y=0 with an 8 px pitch. The LINE column grows to fit the widest line name seen, and shrinks back when settings change.
+Layout: on 64 px panels the rows start at y=1 with a 9 px pitch. On 32 px panels they start at y=0 with an 8 px pitch. The LINE column grows to fit the widest line name seen, up to a third of the panel, and shrinks back when settings change.
 
-Boot and network: without an SSID, or when connecting fails, the device starts an open AP named `BVGdisplay` and runs only the web server. When it is connected, `ensure_internet_or_reset()` resets the device if 1.1.1.1:80 can't be reached.
+Boot and network: without an SSID, or when connecting fails, the device starts an open AP named `BVGdisplay` and runs only the web server; with an SSID set it resets after 5 minutes without a web request, to retry the WiFi (the router may be slower than the display after a power cut). When it is connected, `ensure_internet_or_reset()` resets the device if neither the API's host nor 1.1.1.1:80 can be reached.
 
 ## Conventions and gotchas
 
@@ -59,7 +59,7 @@ Boot and network: without an SSID, or when connecting fails, the device starts a
 - `time.ticks_ms()` wraps at 2³⁰ ms (about 12.4 days) on rp2. Never compare or add ticks with `>`/`+`. Always use `time.ticks_diff()`/`time.ticks_add()`.
 - HTTP requests go through `http_get()`, a minimal HTTP/1.0 client. It has **no timeout**, so wrap every call in `asyncio.wait_for()`. It reads the whole response into `_recv_buf`, allocated once at startup, so a response larger than `_RECV_BUF_SZ` fails the fetch. Nothing parsed from it may keep a reference into the buffer, because the next fetch overwrites it.
 - An exception that escapes any task in `main()` ends the whole program. Each task loop must catch its own errors, and data from the API should be handled one entry at a time.
-- Settings values aren't validated: the web UI can store `null` (JS `NaN`) or the wrong type. If `settings.json` can't be parsed, everything silently falls back to defaults, which loses WiFi and resets the password, so keep its writes atomic.
+- The web UI can send `null` (JS `NaN`) or the wrong type: `settings.py` cleans it, see above. If `settings.json` can't be parsed, everything silently falls back to defaults, which loses WiFi and resets the password, so keep its writes atomic.
 - Only core 0 writes to flash. Flash writes stall the other core.
 - Send responses through `send_response()`/`send_file()`: one big `writer.write()` makes asyncio copy the unsent rest in one piece, which fails on a fragmented heap.
 - `src/main.py.bak_*` files are local backups and untracked. Don't edit or commit them.

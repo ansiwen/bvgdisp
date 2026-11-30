@@ -27,8 +27,8 @@ A real-time Berlin public transport (BVG) departure display built with a Raspber
 ### Display
 
 - HUB75 LED matrix panel (supported sizes):
-  - 128x32 (default)
-  - 128x64
+  - 128x64 (the default of the built-in `hw_conf.py`)
+  - 128x32
   - Other sizes supported by Interstate 75 with 32 or 64 pixel height
 
 ### Recommended Setup
@@ -138,6 +138,8 @@ On first boot (or if WiFi credentials are not configured):
 
 ### Web Interface
 
+The login password is `BVGdisp` until you change it (in the web interface). The page is plain HTTP, so use it only on a network you trust; the setup network `BVGdisplay` is open, so change the password before the display goes anywhere with neighbours in WiFi range.
+
 Once connected to your WiFi, access the configuration page at `http://<device-ip>/`
 
 Settings available:
@@ -151,7 +153,6 @@ Settings available:
 - **ETA Correction** - Seconds added to the time left before it's rounded down to minutes (-120 to 120, default 0: a departure in less than 60 s shows as now, in 60-119 s as 1'). With 45, less than 15 s shows as now and 15-74 s as 1'. A negative value also hides departures earlier: with -30, 30-89 s shows as now and less than 30 s isn't shown
 - **Warning Duration** - Seconds the warning ticker runs in the bottom row each time (0-3600, default 45, 0 for never)
 - **Warning Pause** - Seconds the bottom row shows departures between two runs of the ticker (0-3600, default 30)
-- **Destination Offset** - Pixel offset for destination text alignment
 - **Transport Types** - Enable/disable Bus, Tram, U-Bahn, S-Bahn, Regional, Express, Ferry
 - **Colored Display** - Show transport type colors
 - **Subway Line Colors** - Use authentic U-Bahn line colors (U1=green, U2=orange, etc.)
@@ -187,11 +188,8 @@ Settings are stored in `/settings.json` on the device. Default values:
 
 ## Troubleshooting
 
-### Display shows "No WiFi configured"
-The device couldn't find WiFi credentials. Connect to the **BVGdisplay** WiFi network and configure via the web interface.
-
-### Display shows "Starting AP mode..." after connection failure
-WiFi connection failed after multiple attempts. Check your SSID and password in the web interface.
+### Display shows "WiFi Setup Mode"
+The device has no WiFi credentials, or couldn't connect. Connect to the **BVGdisplay** WiFi network and configure via the web interface. With credentials saved, the device tries again by itself after 5 minutes without a visit to the web interface, eg. when the router was slower to start than the display after a power cut.
 
 ### Colors appear wrong (red/blue swapped)
 Change `COLOR_ORDER` in `hw_conf.py` between `COLOR_ORDER_RGB` and `COLOR_ORDER_RBG`.

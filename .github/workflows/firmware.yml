@@ -5,6 +5,26 @@ on:
   pull_request:
 
 jobs:
+  # the tests of tools/ that need only the unix port of the pinned MicroPython
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        with:
+          path: tools/.deps
+          key: tools-deps-${{ hashFiles('firmware/build.sh', 'tools/setup.sh') }}
+
+      - run: tools/setup.sh
+
+      - name: Run the tests
+        run: |
+          mp=tools/.deps/micropython/ports/unix/build-standard/micropython
+          $mp tools/test_web.py
+          $mp tools/test_settings.py
+          $mp -X heapsize=32M tools/frames.py src 10 /dev/null --long
+
   build:
     runs-on: ubuntu-24.04
     permissions:

@@ -25,7 +25,9 @@ Below, `MP` is `tools/.deps/micropython/ports/unix/build-standard/micropython`.
 | `frames.py` | The harness behind it: frame hashes of one `src/` tree, `--mem` allocations per frame, `--long` texts longer than the buffers | `$MP -X heapsize=32M tools/frames.py src 10 out.bin [--mem\|--long\|--mutate]` |
 | `blit_emu.py` | Is `blit_asm()` right on both MCUs, Thumb-1 only, and how fast? | `tools/.deps/venv/bin/python tools/blit_emu.py` |
 | `disasm.py` | What machine code does a native, viper or asm function compile to? | `python3 tools/disasm.py [--arch armv6m] [file.py] [function]` |
-| `test_web.py` | Does the login work, and are the nonce and session tables bounded? | `$MP tools/test_web.py` |
+| `test_web.py` | Does the login work, do sessions and nonces expire, and are their tables bounded? | `$MP tools/test_web.py` |
+| `test_settings.py` | Are null and wrong types cleaned from the settings, when saved and when loaded? | `$MP tools/test_settings.py` |
+| `test_ui.js` | Does the web UI keep markup from the API as text, and send the WiFi password only when it changes? Needs playwright | `node tools/test_ui.js` |
 | `measure_responses.py` | How wide are real destinations and warnings, and how much heap does a parsed response take? | `$MP tools/measure_responses.py resp.json ...` |
 
 Notes:
