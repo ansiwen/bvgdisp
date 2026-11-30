@@ -63,6 +63,8 @@ type config struct {
 	userAgent string
 	verbose   bool // log EFA's requests
 	accessLog bool
+	// removed from the start of station names, see shortName()
+	namePrefixes []string
 }
 
 type proxy struct {
@@ -190,7 +192,7 @@ func (p *proxy) route(r *http.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return p.locations(r.Context(), query, results)
+		return p.locations(query, results), nil
 	case strings.HasPrefix(path, "/stops/"):
 		stop, ok := strings.CutSuffix(strings.TrimSuffix(path[len("/stops/"):], "/"), "/departures")
 		if !ok {
@@ -320,10 +322,17 @@ func main() {
 	flag.DurationVar(&cfg.timeout, "timeout", 10*time.Second, "how long to wait for EFA (bvgdisp waits 20 s for us)")
 	flag.StringVar(&cfg.userAgent, "user-agent", "bvgdisp-efa-proxy/1.0 (+https://github.com/ansiwen/bvgdisp)", "User-Agent for EFA and GTFS requests")
 	flag.BoolVar(&cfg.accessLog, "access-log", true, "log every request to the proxy")
+	namePrefixes := flag.String("name-prefixes", "Karlsruhe, |Karlsruhe |KA ",
+		"removed from the start of station names, separated by |, the first that fits; empty for none")
 	flag.BoolVar(&cfg.verbose, "v", false, "also log every request to EFA")
 	flag.Parse()
 	cfg.maxText = max(40, min(cfg.maxText, 900))
 	cfg.limit = max(1, cfg.limit)
+	for _, prefix := range strings.Split(*namePrefixes, "|") {
+		if prefix != "" {
+			cfg.namePrefixes = append(cfg.namePrefixes, prefix)
+		}
+	}
 
 	var colors colorSource = noGTFS{}
 	var stops stopSource = noGTFS{}

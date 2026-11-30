@@ -111,35 +111,6 @@ type addinfoResponse struct {
 	} `json:"infos"`
 }
 
-type stopfinderResponse struct {
-	Locations []struct {
-		ID           string  `json:"id"`
-		Name         string  `json:"name"`
-		Type         string  `json:"type"`
-		MatchQuality float64 `json:"matchQuality"`
-		Properties   struct {
-			StopID flexString `json:"stopId"`
-		} `json:"properties"`
-	} `json:"locations"`
-}
-
-// flexString takes a JSON string or number.
-type flexString string
-
-func (s *flexString) UnmarshalJSON(b []byte) error {
-	var str string
-	if err := json.Unmarshal(b, &str); err == nil {
-		*s = flexString(str)
-		return nil
-	}
-	var n json.Number
-	if err := json.Unmarshal(b, &n); err != nil {
-		return err
-	}
-	*s = flexString(n.String())
-	return nil
-}
-
 // ttlCache is a map whose entries expire. Two requests that miss at the
 // same time both fetch, which is harmless here.
 type ttlCache[K comparable, V any] struct {

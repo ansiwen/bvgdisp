@@ -29,17 +29,16 @@ type colorSource interface {
 	get(name, product string) *lineColor
 }
 
-// stopSource searches stops by name. ok is false if it has no data, eg.
-// before the first download: then EFA's stop finder is asked.
+// stopSource searches stations by name.
 type stopSource interface {
-	search(query string, n int) (stops []stopOut, ok bool)
+	search(query string, n int) []stopOut
 }
 
 type noGTFS struct{}
 
 func (noGTFS) get(string, string) *lineColor { return nil }
 
-func (noGTFS) search(string, int) ([]stopOut, bool) { return nil, false }
+func (noGTFS) search(string, int) []stopOut { return []stopOut{} }
 
 // gtfsProductType is the GTFS route_type of a product, to tell apart lines
 // of the same name, eg. KVV's tram E and S-Bahn E.
@@ -111,14 +110,14 @@ func (g *gtfsFeed) get(name, product string) *lineColor {
 	return nil
 }
 
-func (g *gtfsFeed) search(query string, n int) ([]stopOut, bool) {
+func (g *gtfsFeed) search(query string, n int) []stopOut {
 	g.mu.RLock()
 	idx := g.stations
 	g.mu.RUnlock()
-	if idx == nil || len(idx.stations) == 0 {
-		return nil, false
+	if idx == nil {
+		return []stopOut{}
 	}
-	return idx.search(query, n), true
+	return idx.search(query, n)
 }
 
 func (g *gtfsFeed) run() {

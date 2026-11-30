@@ -71,7 +71,7 @@
       "location": {"id": "de:08212:90:61:1"},
       "departureTimePlanned": "2026-11-29T16:06:00Z",
       "transportation": {"name": "Bus 50", "number": "50", "disassembledName": "50",
-        "product": {"id": 5, "class": 5, "name": "Bus"}, "destination": {"name": "Eugen-Geck-Straße"}},
+        "product": {"id": 5, "class": 5, "name": "Bus"}, "destination": {"name": "KA Eugen-Geck-Straße"}},
       "infos": [
         {"timestamps": {"creation": "2026-11-13T06:06:00Z"}, "priority": "normal", "id": "100004568_KVV_ICSKVV", "type": "lineInfo",
          "infoLinks": [{"subtitle": "Rastatt - Achern: S7/S71 entfallen zwei Wochen lang"}]}

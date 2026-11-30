@@ -166,7 +166,7 @@ func (p *proxy) translate(e *stopEvent, start time.Time, q depQuery) (departure,
 		return departure{}, false
 	}
 	name := lineName(t)
-	direction := strings.Join(strings.Fields(t.Destination.Name), " ")
+	direction := p.shortName(strings.Join(strings.Fields(t.Destination.Name), " "))
 	if name == "" || direction == "" {
 		return departure{}, false
 	}
@@ -251,48 +251,26 @@ type stopOut struct {
 	Name string `json:"name"`
 }
 
-// locations searches stops by name, for the web UI of bvgdisp: in the
-// stations of the GTFS feed, by the start of their words, or else, eg.
-// before the first download or without -gtfs-url, with EFA's stop finder.
-// That one only finds whole words, and stops all over Europe.
-func (p *proxy) locations(ctx context.Context, query string, results int) ([]stopOut, error) {
-	if stops, ok := p.stops.search(query, results); ok {
-		return stops, nil
+// locations searches stations by name, for the web UI of bvgdisp, in the
+// stations of the GTFS feed. Before its first download, eg. in the seconds
+// after the first start, or without -gtfs-url, it finds nothing.
+func (p *proxy) locations(query string, results int) []stopOut {
+	stops := p.stops.search(query, results)
+	for i := range stops {
+		stops[i].Name = p.shortName(stops[i].Name)
 	}
-	// only stops with a numeric ID, as up to 2026-11 the web UI stored the
-	// ID as a number
-	var d stopfinderResponse
-	err := p.efa.get(ctx, "XML_STOPFINDER_REQUEST", url.Values{
-		"type_sf": {"any"}, "name_sf": {query}, "anyObjFilter_sf": {"2"},
-		"anyMaxSizeHitList": {strconv.Itoa(results)},
-	}, &d)
-	if err != nil {
-		return nil, err
-	}
-	locs := d.Locations
-	sort.SliceStable(locs, func(i, j int) bool { return locs[i].MatchQuality > locs[j].MatchQuality })
-	out := []stopOut{}
-	for _, l := range locs {
-		id := string(l.Properties.StopID)
-		if l.Type != "stop" || !isDigits(id) {
-			continue
-		}
-		out = append(out, stopOut{"stop", id, l.Name})
-		if len(out) == results {
-			break
-		}
-	}
-	return out, nil
+	return stops
 }
 
-func isDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return false
+// shortName returns name without the first of -name-prefixes it starts
+// with, eg. "KA Marktplatz (Pyramide U)" as "Marktplatz (Pyramide U)": in a
+// Karlsruhe service, Karlsruhe goes without saying. A name that would be
+// empty, eg. "Karlsruhe", stays.
+func (p *proxy) shortName(name string) string {
+	for _, prefix := range p.cfg.namePrefixes {
+		if rest, ok := strings.CutPrefix(name, prefix); ok && strings.TrimSpace(rest) != "" {
+			return strings.TrimSpace(rest)
 		}
 	}
-	return true
+	return name
 }

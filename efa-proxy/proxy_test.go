@@ -42,7 +42,7 @@ func newFakeEFA(t *testing.T) *fakeEFA {
 		}
 		return b
 	}
-	dm, addinfo, stopfinder := read("dm.json"), read("addinfo.json"), read("stopfinder.json")
+	dm, addinfo := read("dm.json"), read("addinfo.json")
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.requests = append(f.requests, r.URL)
@@ -81,8 +81,6 @@ func newFakeEFA(t *testing.T) *fakeEFA {
 				}
 			}
 			w.Write([]byte(`{"infos":{}}`))
-		case "/efa/XML_STOPFINDER_REQUEST":
-			w.Write(stopfinder)
 		default:
 			http.NotFound(w, r)
 		}
@@ -128,6 +126,7 @@ func newTestProxy(t *testing.T) (*proxy, *fakeEFA) {
 	p := newProxy(config{
 		efaURL: efa.URL + "/efa/", timeout: 5 * time.Second, cacheTTL: time.Minute,
 		infoTTL: time.Minute, limit: 40, maxText: 300, userAgent: "test",
+		namePrefixes: []string{"Karlsruhe, ", "Karlsruhe ", "KA "},
 	}, fakeColors{
 		"2":  {FG: "#ffffff", BG: "#0069b9"},
 		"S5": {FG: "#000000", BG: "#f39b9a"},
@@ -172,7 +171,7 @@ func TestDepartures(t *testing.T) {
 		{When: str("2026-11-29T16:05:00Z"), PlannedWhen: "2026-11-29T16:05:00Z",
 			Direction: "Rastatt", Line: lineOut{"SEV", "bus", nil}},
 		{When: str("2026-11-29T16:06:00Z"), PlannedWhen: "2026-11-29T16:06:00Z",
-			Direction: "Eugen-Geck-Straße", Line: lineOut{"50", "bus", nil}},
+			Direction: "Eugen-Geck-Straße", Line: lineOut{"50", "bus", nil}}, // "KA Eugen-Geck-Straße"
 	}
 	// left out: the tram 3 left 2 minutes ago, the S4 is after duration,
 	// two departures are broken
@@ -314,28 +313,6 @@ func TestNoticeLookupFails(t *testing.T) {
 	get(t, p, "/stops/7000090/departures?duration=60&results=11")
 	if efa.count("XML_ADDINFO_REQUEST") != n {
 		t.Errorf("failed lookups weren't cached")
-	}
-}
-
-func TestLocations(t *testing.T) {
-	p, efa := newTestProxy(t)
-	// as bvgdisp's web UI asks
-	code, body := get(t, p, "/locations?query=Marktplatz&results=10&addresses=false&poi=false")
-	if code != 200 {
-		t.Fatalf("status %d", code)
-	}
-	var got []stopOut
-	json.Unmarshal(body, &got)
-	// no street, no stop without a numeric ID
-	want := []stopOut{
-		{"stop", "7001011", "Karlsruhe, Marktplatz (Pyramide U)"},
-		{"stop", "7001003", "Karlsruhe, Marktplatz (Kaiserstraße U)"},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("locations %+v", got)
-	}
-	if q := efa.last("XML_STOPFINDER_REQUEST"); q.Get("name_sf") != "Marktplatz" || q.Get("type_sf") != "any" {
-		t.Errorf("stop finder request %v", q)
 	}
 }
 
@@ -509,8 +486,8 @@ func TestGTFSFeed(t *testing.T) {
 	// colors.json from before 2026-11 has no stations: not used
 	os.WriteFile(filepath.Join(dir, "colors.json"), []byte(`{"lastModified":"`+modified+`","routes":[]}`), 0o644)
 	g := newGTFSFeed(srv.URL, dir, time.Hour, "test")
-	if _, ok := g.search("Markt", 10); ok {
-		t.Errorf("searches before the first download")
+	if got := g.search("Markt", 10); got == nil || len(got) != 0 {
+		t.Errorf("before the first download: %v, want []", got)
 	}
 	if err := g.update(context.Background()); err != nil {
 		t.Fatal(err)
@@ -533,13 +510,13 @@ func TestGTFSFeed(t *testing.T) {
 				t.Errorf("%s %s: %v, want %v", tc.name, tc.product, got, tc.want)
 			}
 		}
-		got, ok := g.search("Markt", 10)
+		got := g.search("Markt", 10)
 		want := []stopOut{
 			{"stop", "de:08212:1003", "KA Marktplatz (Kaiserstraße U)"}, // more platforms
 			{"stop", "de:08212:1011", "KA Marktplatz (Pyramide U)"},
 		}
-		if !ok || !reflect.DeepEqual(got, want) {
-			t.Errorf("search Markt: %v %v", ok, got)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("search Markt: %v", got)
 		}
 	}
 	check(g)
@@ -626,10 +603,10 @@ func TestReadStationsWithoutStations(t *testing.T) {
 
 type fakeStops struct{ idx *stationIndex }
 
-func (f fakeStops) search(q string, n int) ([]stopOut, bool) { return f.idx.search(q, n), true }
+func (f fakeStops) search(q string, n int) []stopOut { return f.idx.search(q, n) }
 
 func TestLocationsFromGTFS(t *testing.T) {
-	p, efa := newTestProxy(t)
+	p, _ := newTestProxy(t)
 	p.stops = fakeStops{testIndex(t)}
 	code, body := get(t, p, "/locations?query=Schlossp&results=10&addresses=false&poi=false")
 	var got []stopOut
@@ -637,8 +614,18 @@ func TestLocationsFromGTFS(t *testing.T) {
 	if code != 200 || !reflect.DeepEqual(got, []stopOut{{"stop", "de:08212:17", "Durlach Schlossplatz"}}) {
 		t.Errorf("status %d: %s", code, body)
 	}
-	if n := efa.count("XML_STOPFINDER_REQUEST"); n != 0 {
-		t.Errorf("asked EFA's stop finder %d times", n)
+	// shown without "KA ", found with "Karlsruhe"
+	code, body = get(t, p, "/locations?query=Karlsruhe%2C+Markt")
+	got = nil
+	json.Unmarshal(body, &got)
+	want := []stopOut{{"stop", "de:08212:1003", "Marktplatz (Kaiserstraße U)"}, {"stop", "de:08212:1011", "Marktplatz (Pyramide U)"}}
+	if code != 200 || !reflect.DeepEqual(got, want) {
+		t.Errorf("status %d: %s", code, body)
+	}
+	// without GTFS data: nothing, not an error
+	p.stops = noGTFS{}
+	if code, body := get(t, p, "/locations?query=Markt"); code != 200 || string(body) != "[]" {
+		t.Errorf("without GTFS: status %d: %s", code, body)
 	}
 	// the station's DHID works for the departures
 	if code, _ := get(t, p, "/stops/de:08212:17/departures"); code != 200 {
@@ -682,5 +669,28 @@ func TestAccessLog(t *testing.T) {
 	get(t, p, "/nope")
 	if strings.Contains(buf.String(), "/nope") {
 		t.Errorf("logged with -access-log=false: %s", buf.String())
+	}
+}
+
+func TestShortName(t *testing.T) {
+	p, _ := newTestProxy(t)
+	for name, want := range map[string]string{
+		"KA Marktplatz (Pyramide U)":  "Marktplatz (Pyramide U)",
+		"Karlsruhe, Europaplatz":      "Europaplatz",
+		"Karlsruhe Hauptbahnhof":      "Hauptbahnhof",
+		"Karlsruhe-Durlach":           "Karlsruhe-Durlach", // a place of its own
+		"Karlsruhe":                   "Karlsruhe",         // nothing would be left
+		"KA ":                         "KA ",
+		"Kaiserstraße":                "Kaiserstraße",
+		"Durlach Schlossplatz":        "Durlach Schlossplatz",
+		"Ettlingen, Karlsruhe Straße": "Ettlingen, Karlsruhe Straße", // only at the start
+	} {
+		if got := p.shortName(name); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+	p.cfg.namePrefixes = nil
+	if got := p.shortName("KA Marktplatz"); got != "KA Marktplatz" {
+		t.Errorf("without prefixes: %q", got)
 	}
 }

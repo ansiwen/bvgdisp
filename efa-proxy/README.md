@@ -23,7 +23,7 @@ cd efa-proxy && go build && ./efa-proxy -listen :8080
 Then, in bvgdisp's web interface:
 
 - **API URL**: `http://<server>:8080`.
-- **Station Search** searches through the API URL, so it finds KVV's stops now, eg. "Markt" or "Schlossp". The IDs are DHIDs, eg. `de:08212:1011` for KA Marktplatz (Pyramide U).
+- **Station Search** searches through the API URL, so it finds KVV's stops now, eg. "Markt" or "Schlossp". The IDs are DHIDs, eg. `de:08212:1011` for Marktplatz (Pyramide U).
 
 Check a stop: `curl 'http://<server>:8080/stops/7001011/departures?results=14&duration=60&pretty=true'`.
 
@@ -62,7 +62,8 @@ Check a stop: `curl 'http://<server>:8080/stops/7001011/departures?results=14&du
   - Each word of the query has to be the start of a word of the name ("Markt" finds Marktplatz, "Schlossp" Durlach Schlossplatz), or, from 3 letters on, part of one ("platz"). Case, umlauts and ß don't matter ("Muehlburg", "Schloß"), and "KA" stands for Karlsruhe and "Hbf" for Hauptbahnhof.
   - Matches at the start of a word come first, then stations with more platforms.
   - The IDs are the stations' DHIDs, which EFA takes as stop IDs (checked for 55 of KVV's stations).
-  - Before the first download, or with `-gtfs-url ''`, it asks EFA's stop finder instead. That one only finds whole words ("Markt" finds nothing), and stops all over Europe.
+  - Before the first download, ie. in the seconds after the first start, or with `-gtfs-url ''`, it finds nothing. EFA's own stop finder isn't used: it only finds whole words ("Markt" finds nothing), and stops all over Europe.
+- **Station names** in the search and in the departures' destinations lose the first of `-name-prefixes` they start with, by default `Karlsruhe, `, `Karlsruhe ` and `KA `: "KA Marktplatz (Pyramide U)" becomes "Marktplatz (Pyramide U)". A place of its own like "Karlsruhe-Durlach" stays. The search still finds "Karlsruhe, Markt". For another city, eg. with EFA-BW, set `-name-prefixes 'Stuttgart, |Stuttgart '`, or `-name-prefixes ''` for none.
 - **Access log:** every request is logged, with the client, the request, the HTTP version, the status, the size, the time and the User-Agent. bvgdisp's requests are HTTP/1.0 with User-Agent `compat`. Behind a reverse proxy like nginx, the client's address comes from `X-Real-IP` or `X-Forwarded-For`, eg. `192.168.1.5 via 127.0.0.1:41234`. `-access-log=false` turns it off, and `-v` also logs every request to EFA.
 - **Caching:** a departure monitor answer is reused for 30 seconds (`-cache-ttl`), so several displays and bvgdisp's fetch every 10 seconds cost one EFA request per stop and minute.
 - **Response time:** EFA requests time out after 10 seconds (`-timeout`), and notice lookups after 5 seconds, in parallel, so that a response stays within bvgdisp's 20-second timeout.
@@ -76,7 +77,7 @@ Run `./efa-proxy -h` for all options.
 - **KVV** (default): `https://projekte.kvv-efa.de/sl3-alone`. It isn't an official API, but KVV's own website uses it, and so do other projects, eg. KDE's KPublicTransport. It could change without notice.
 - **EFA-BW**: `https://www.efa-bw.de/mobidata-bw`. It covers all of Baden-Württemberg, with the same answers. Officially, [MobiData BW](https://mobidata-bw.de/dataset/trias) gives access to it on request (free, by email); it also answered without that in a test. Stop IDs are the same for KVV's stops.
 
-Other EFA servers with `outputFormat=rapidJSON` and the `XML_DM_REQUEST`, `XML_ADDINFO_REQUEST` and `XML_STOPFINDER_REQUEST` requests should work too, but haven't been tried.
+Other EFA servers with `outputFormat=rapidJSON` and the `XML_DM_REQUEST` and `XML_ADDINFO_REQUEST` requests should work too, but haven't been tried.
 
 ## Tests
 
