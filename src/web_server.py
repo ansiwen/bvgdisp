@@ -25,6 +25,7 @@ _CHUNK_SIZE = const(1024)  # bytes per write() when sending responses
 
 _clock_ms = 0
 _clock_last = time.ticks_ms()
+_last_request = _clock_last  # ticks_ms() of the last request, see idle_ms()
 
 
 def _now():
@@ -40,6 +41,11 @@ def _now():
     _clock_ms += max(time.ticks_diff(t, _clock_last), 1)
     _clock_last = t
     return _clock_ms
+
+
+def idle_ms():
+    """ms since the last request, or since boot"""
+    return time.ticks_diff(time.ticks_ms(), _last_request)
 
 
 def _generate_hex(length=16):
@@ -255,6 +261,8 @@ async def send_file(writer, path, content_type):
 
 async def handle_client(reader, writer):
     """Handle incoming HTTP requests"""
+    global _last_request
+    _last_request = time.ticks_ms()
     try:
         method, path, headers, body = await asyncio.wait_for(
             parse_request(reader), _REQUEST_TIMEOUT)
@@ -365,10 +373,13 @@ async def handle_client(reader, writer):
                     '{"error":"Not authenticated"}',
                 )
             else:
-                # Don't expose password hash or salt
+                # Don't expose password hash or salt, nor the WiFi password:
+                # the setup mode's network is open, and the default login
+                # password is public. A POST without it keeps the old one.
                 all_settings = settings.get()
                 all_settings.pop("PASSWORD_HASH", None)
                 all_settings.pop("PASSWORD_SALT", None)
+                all_settings.pop("WIFI_PASSWORD", None)
                 await send_response(
                     writer, "200 OK", "application/json", json.dumps(all_settings)
                 )

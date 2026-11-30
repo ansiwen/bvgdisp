@@ -55,6 +55,9 @@ _WIFI_ROUND_S = const(10)
 # without new data for this long, log it and show _NO_DATA_MSGS in the ticker
 _NO_DATA_MS = const(5 * 60 * 1000)
 _NO_DATA_MSGS = {"de": "Keine Verbindung *** ", "en": "No connection *** "}
+# in AP mode with an SSID set, reset to retry the WiFi after this long
+# without a request to the web server
+_AP_RETRY_MS = const(5 * 60 * 1000)
 _RENDER_CYCLE_MS = const(1000)
 # WARN_DURATION and WARN_PAUSE, how long the warning ticker shows and how
 # long it pauses, in seconds, are settings. 0 for WARN_DURATION: never.
@@ -277,18 +280,30 @@ def network_connect(SSID, PSK):
     return False
 
 
-def ensure_internet_or_reset(host="1.1.1.1", port=80, timeout=60):
-    """Blocking TCP connectivity test. Resets the device if it fails."""
+def ensure_internet_or_reset(timeout=15):
+    """Blocking TCP connectivity test. Resets the device if it fails. The
+    API's host counts, so an efa-proxy on the LAN works without internet;
+    1.1.1.1 covers an API that is down for a moment."""
+    err = None
+    hosts = [("1.1.1.1", 80)]
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(timeout)
-        s.connect((host, port))
-        s.close()
-    except Exception as e:
-        crashlog.print_error("Connectivity test failed", e)
-        console("No Internet. Restarting...")
-        time.sleep(1)
-        machine.reset()
+        host, port = make_request()[:2]
+        hosts.insert(0, (host, port))
+    except Exception as e:  # bad API_URL: the web UI is the way to fix it
+        err = e
+    for host, port in hosts:
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(timeout)
+            s.connect(socket.getaddrinfo(host, port)[0][-1])
+            s.close()
+            return
+        except Exception as e:
+            err = e
+    crashlog.print_error("Connectivity test failed", err)
+    console("No Internet. Restarting...")
+    time.sleep(1)
+    machine.reset()
 
 def parse_iso_to_epoch(date_str):
     # Split off timezone
@@ -970,6 +985,9 @@ async def render_task():
     _safe_to_fetch.clear()
     t1 = time.ticks_ms()
     line_size_max = _LINE_MIN_WIDTH
+    # blit() has no bounds checks: a line name wider than this would also
+    # leave the destination no room, or leave the row
+    line_size_cap = _disp_width // 3
     dim = 10
     stats_seen = 0
     while True:
@@ -1023,7 +1041,7 @@ async def render_task():
                 if render_row(i, eta_n, line, line_size, typ, dest,
                               bg_col, line_width, force_update, colored, sub_colors):
                     dest_redrawn |= 1 << i
-                line_size_max = max(line_size_max, line_size)
+                line_size_max = min(max(line_size_max, line_size), line_size_cap)
                 i += 1
 
             # restart the scrolling of all updated rows together
@@ -1162,7 +1180,7 @@ def language():
 def make_request():
     """Return the departures request for http_get(), from the settings:
     (host, port, ssl, request head, request tail)"""
-    url = f'{settings.get("API_URL")}/stops/{settings.get("STATION_ID")}/departures'
+    url = f'{settings.get("API_URL").rstrip("/")}/stops/{settings.get("STATION_ID")}/departures'
     # API_URL can have a port and a path, eg. "http://host:8080/vbb"
     proto, _, host, path = url.split("/", 3)
     if proto == "http:":
@@ -1415,14 +1433,14 @@ async def watchdog_task():
 
 # Main entry point
 async def main():
-    from web_server import start_web_server
+    from web_server import start_web_server, idle_ms
 
     asyncio.get_event_loop().set_exception_handler(asyncio_exception_handler)
 
     # Check if WiFi credentials are configured
     ssid = settings.get("WIFI_SSID")
-    ap_mode = not (ssid and ssid != "REPLACE_WITH_YOUR_SSID"
-                   and network_connect(ssid, settings.get("WIFI_PASSWORD")))
+    ssid_set = bool(ssid and ssid != "REPLACE_WITH_YOUR_SSID")
+    ap_mode = not (ssid_set and network_connect(ssid, settings.get("WIFI_PASSWORD")))
     if ap_mode:
         start_ap_mode()
     else:
@@ -1433,8 +1451,14 @@ async def main():
     web_server = await start_web_server(port=80)
 
     if ap_mode:
-        # In AP mode, only run the web server for configuration
-        await asyncio.Event().wait()  # wait forever
+        # In AP mode, only run the web server for configuration. With an
+        # SSID set, the WiFi was only down at boot, eg. after a power cut,
+        # when the router is slower than the display: try again, once
+        # nobody has used the web UI for a while.
+        while not (ssid_set and idle_ms() > _AP_RETRY_MS):
+            await asyncio.sleep(10)
+        crashlog.write("=== uptime %ds: no WiFi, retrying\n" % (time.ticks_ms() // 1000))
+        machine.reset()
     else:
         # Normal mode: run data fetcher and display
         fetcher = asyncio.create_task(data_fetch_task())

@@ -12,8 +12,8 @@
 #
 # --mem   instead, prints the bytes the display thread allocates per frame
 #         (must be 0)
-# --long  a destination and a warning longer than the text buffers, to
-#         check clipping; prints their widths
+# --long  a destination, a warning and a line name longer than the text
+#         buffers, to check clipping; prints their widths
 # --mutate  draws ETA and DEST in another pen, to see that a comparison
 #         catches a difference
 #
@@ -192,7 +192,9 @@ DATA_B = [("FEX", "regional", "Flughafen BER", NOW + 70, None),
 WARN = "Bauarbeiten: Zwischen Alexanderplatz und Hönow fährt die U5 nur alle 20 Minuten. Bitte nutzen Sie die Busse. *** "
 LONG_DEST = "S+U Hauptbahnhof via Perleberger Brücke, Lehrter Str., Invalidenpark, Naturkundemuseum, Nordbahnhof, Bernauer Str."
 if LONG:
-    DATA_B = [("TXL", "bus", LONG_DEST, NOW + 200, None)] + DATA_B
+    # a line name wider than the 128 px panel: its column must stay capped
+    DATA_B = [("TXL", "bus", LONG_DEST, NOW + 200, None),
+              ("Schienenersatzverkehr Ring", "bus", "Hönow", NOW + 260, None)] + DATA_B
 
 async def render(cycles):
     t = asyncio.create_task(g["render_task"]())

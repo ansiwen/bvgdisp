@@ -271,7 +271,7 @@
                     </div>
                     <div class="form-group">
                         <label for="wifi-password">WiFi Password</label>
-                        <input type="password" id="wifi-password" name="WIFI_PASSWORD" required>
+                        <input type="password" id="wifi-password" name="WIFI_PASSWORD" placeholder="unchanged" autocomplete="new-password">
                     </div>
                 </div>
 
@@ -655,7 +655,7 @@
                 currentSettings = settings;
 
                 document.getElementById('wifi-ssid').value = settings.WIFI_SSID || '';
-                document.getElementById('wifi-password').value = settings.WIFI_PASSWORD || '';
+                // the device never sends the password: empty keeps it
                 // Only used if API_URL is empty: the device's default, from settings.py
                 setApiUrl(settings.API_URL || 'http://vbb.a6n.de');
                 showStation(String(settings.STATION_ID || '900100003'));
@@ -907,7 +907,6 @@
 
             const settings = {
                 WIFI_SSID: document.getElementById('wifi-ssid').value,
-                WIFI_PASSWORD: document.getElementById('wifi-password').value,
                 API_URL: document.getElementById('api-url').value,
                 // a number as before, eg. VBB's 900100003, or a DHID as text,
                 // eg. de:08212:1011 from efa-proxy
@@ -934,6 +933,13 @@
                 NIGHT_DIMMING: parseInt(document.getElementById('night-dimming').value)
             };
 
+            // without a new password the old one is kept, unless the network
+            // changes: then the empty field means an open network
+            const wifiPassword = document.getElementById('wifi-password').value;
+            if (wifiPassword || settings.WIFI_SSID !== currentSettings.WIFI_SSID) {
+                settings.WIFI_PASSWORD = wifiPassword;
+            }
+
             try {
                 const response = await authFetch('/api/settings', {
                     method: 'POST',
@@ -942,6 +948,8 @@
                 });
 
                 if (response.ok) {
+                    currentSettings.WIFI_SSID = settings.WIFI_SSID;
+                    document.getElementById('wifi-password').value = '';
                     showMessage('Settings saved successfully! Restart the device to apply changes.', 'success');
                 } else if (response.status === 401) {
                     sessionToken = null;
