@@ -9,6 +9,7 @@
 //	GET /stops/<id>/departures?results=14&duration=600&when=<epoch>&bus=false
 //	GET /single/stops/<id>/departures?...  without the assigned stops
 //	GET /locations?query=<name>            stop search, for bvgdisp's web UI
+//	GET /health                            "ok", for the container's health check
 //
 // <id> is EFA's numeric stop ID, eg. 7001011 for Karlsruhe Marktplatz
 // (Pyramide U), or its DHID, eg. de:08212:1011.
@@ -236,6 +237,7 @@ const about = `bvgdisp EFA proxy: departures from %s in the transport.rest forma
 GET /stops/<id>/departures?results=14&duration=600&when=<epoch>&bus=false
 GET /single/stops/<id>/departures?...  only this stop, not its assigned ones
 GET /locations?query=<name>
+GET /health
 `
 
 func boolParam(v string) bool {
