@@ -48,7 +48,7 @@ Data structures and sync:
 
 Layout: on 64 px panels the rows start at y=1 with a 9 px pitch. On 32 px panels they start at y=0 with an 8 px pitch. The LINE column grows to fit the widest line name seen, up to a third of the panel, and shrinks back when settings change.
 
-Boot and network: without an SSID, or when connecting fails, the device starts an open AP named `BVGdisplay` and runs only the web server; with an SSID set it resets after 5 minutes without a web request, to retry the WiFi (the router may be slower than the display after a power cut). When it is connected, `ensure_internet_or_reset()` resets the device if neither the API's host nor 1.1.1.1:80 can be reached.
+Boot and network: without an SSID, or when connecting fails, the device starts an open AP named `BVGdisplay` and runs only the web server; with an SSID set it resets after 5 minutes without a web request, to retry the WiFi (the router may be slower than the display after a power cut). When it is connected but neither the API's host nor 1.1.1.1:80 can be reached (`internet_ok()`), it runs only the web server too, so a wrong `API_URL` can be fixed, and resets the same way.
 
 ## Conventions and gotchas
 

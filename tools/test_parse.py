@@ -1,0 +1,93 @@
+# Checks how bvgdisp.py reads an API response, in the MicroPython unix
+# port: the status line and headers in _recv_buf, the Date header that sets
+# the clock, the timestamps with their time zones, the departures and the
+# choice of the warning. efa-proxy has to send what these read.
+#
+#   micropython tools/test_parse.py
+import sys, builtins
+ROOT = (sys.argv[0].rsplit("/", 1)[0] if "/" in sys.argv[0] else ".") + "/.."
+sys.path.insert(0, ROOT + "/src")
+
+
+class Stub:  # any hardware module, object or call; the panel is 128x64
+    def __init__(self, *a, **k): pass
+    def __call__(self, *a, **k): return Stub()
+    def __getattr__(self, name):
+        return (lambda: (128, 64)) if name == "get_bounds" else Stub()
+for name in ("picographics", "hub75", "hw_conf", "machine", "network"):
+    sys.modules[name] = Stub()
+
+src = open(ROOT + "/src/bvgdisp.py").read()
+src = src[:src.index("# Start the event loop")].replace("\nbanner()\n", "\n")
+# the unix port can't compile asm_thumb, and nothing is drawn here
+asm = src.index("@micropython.asm_thumb\ndef blit_asm(")
+src = src[:asm] + "def blit_asm(p, pen): pass\n\n" + src[src.index("@micropython.viper\ndef blit(", asm):]
+g = {"__name__": "bvgdisp",
+     "memoryview": lambda o: builtins.memoryview(bytearray(4) if isinstance(o, Stub) else o)}
+exec(src, g)
+
+# the clock
+assert g["parse_http_date"]("Mon, 05 Jan 2026 19:17:30 GMT") == (2026, 1, 5, 0, 19, 17, 30, 0)
+for bad in ("Mon, 05 Foo 2026 19:17:30 GMT", "Mon, 05 anF 2026 19:17:30 GMT"):
+    try:
+        g["parse_http_date"](bad)
+        raise AssertionError(bad)
+    except ValueError:
+        pass
+
+# timestamps: 2026-01-04 03:46:00 UTC is 1767498360
+iso = g["parse_iso_to_epoch"]
+for s in ("2026-01-04T04:46:00+01:00", "2026-01-04T03:46:00Z", "2026-01-04T03:46:00",
+          "2026-01-03T22:16:00-05:30"):
+    assert iso(s) == 1767498360, (s, iso(s))
+
+# the response in _recv_buf
+buf = g["_recv_buf"]
+def response(head, body=b""):
+    data = head.replace(b"\n", b"\r\n") + b"\r\n" + body
+    buf[:len(data)] = data
+    n = len(data)
+    return n, g["find_bytes"](buf, 0, n, b"\r\n\r\n", 4)
+n, end = response(b"HTTP/1.1 200 OK\nDATE:  Mon, 05 Jan 2026 19:17:30 GMT\nX: y\n")
+assert g["http_status"](end) == 200
+# header names in any case; the value without the spaces before it
+assert g["http_header"](b"\r\ndate:", end) == "Mon, 05 Jan 2026 19:17:30 GMT"
+assert g["http_header"](b"\r\nx:", end) == "y"  # the last header
+assert g["http_header"](b"\r\nlocation:", end) is None
+n, end = response(b"HTTP/1.0 503 Service Unavailable\n")
+assert g["http_status"](end) == 503
+
+# departures: bad entries are skipped one by one
+deps = [
+    {"when": "2026-01-04T04:46:00+01:00", "direction": "S+U Alexanderplatz (Berlin) [Endstelle]",
+     "line": {"name": "U5", "product": "subway", "color": {"bg": "#7e5330"}}},
+    {"when": None, "direction": "cancelled", "line": {"name": "U5", "product": "subway"}},
+    {"when": "2026-01-04T04:47:00+01:00", "direction": None, "line": {"name": "M10", "product": "tram"}},
+    {"when": "2026-01-04T04:48:00+01:00", "direction": "Filtered", "line": {"name": "N5", "product": "bus"}},
+    {"when": "2026-01-04T04:49:00+01:00", "direction": "Hönow", "line": {"name": "X9", "product": "bus", "color": None}},
+    {"when": "2026-01-04T04:50:00+01:00", "direction": "Ruhleben", "line": {"name": "S1", "product": "suburban", "color": {"bg": "#0a0"}}},
+]
+assert g["parse_departures"](deps, ["N5"]) == [
+    ("U5", "subway", "S+U Alexanderplatz", 1767498360, (126, 83, 48)),
+    ("X9", "bus", "Hönow", 1767498540, None),
+    ("S1", "suburban", "Ruhleben", 1767498600, (0, 170, 0)),
+], g["parse_departures"](deps, ["N5"])
+
+# the warning: the highest priority of at least 100 that is valid now,
+# the first of equal ones
+now = 1767498360
+warnings = [
+    {"priority": 50, "summary": "Low", "text": "too low"},
+    {"priority": 100, "summary": "First", "text": "shown\nnot this line"},
+    {"priority": 100, "summary": "Second", "text": "same priority, later"},
+    {"priority": 200, "summary": "Over", "text": "x", "validUntil": "2026-01-04T04:45:59+01:00"},
+    {"priority": 200, "summary": "Later", "text": "x", "validFrom": "2026-01-04T04:46:01+01:00"},
+    {"summary": "Bad", "text": "no priority"},
+]
+assert g["pick_warning"](warnings, now) == "First: shown *** ", g["pick_warning"](warnings, now)
+warnings.append({"priority": 150, "summary": "Now", "text": "x (Berlin)",
+                 "validFrom": "2026-01-04T04:46:00+01:00", "validUntil": None})
+assert g["pick_warning"](warnings, now) == "Now: x *** "
+assert g["pick_warning"]([], now) == ""
+assert g["pick_warning"](warnings[:1], now) == ""  # below 100 alone
+print("OK")

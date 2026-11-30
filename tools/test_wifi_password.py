@@ -2,10 +2,11 @@
 # MicroPython unix port with its own settings file: GET never sends it, a
 # POST without it keeps the stored one, and with it replaces it (also with
 # an empty one, for an open network). tools/test_ui.js checks that the page
-# sends it only when it should.
+# sends it only when it should. It also checks that the routes that need a
+# login refuse a request without a session.
 #
 #   python3 tools/test_wifi_password.py       (after tools/setup.sh)
-import hashlib, json, os, socket, subprocess, sys, tempfile, time, urllib.request
+import hashlib, json, os, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 MP = os.path.join(ROOT, "tools/.deps/micropython/ports/unix/build-standard/micropython")
@@ -50,6 +51,16 @@ try:
             break
         except OSError:
             time.sleep(0.1)
+    for path, body in (("/api/settings", None), ("/api/settings", {"WALK_DELAY": 9}),
+                       ("/api/auth/password", {}), ("/api/restart", {})):
+        for token in (None, "bogus"):
+            try:
+                call(path, body, token)
+                raise AssertionError(path + " without a session")
+            except urllib.error.HTTPError as e:
+                assert e.code == 401, (path, e.code)
+    assert "WALK_DELAY" not in stored(), stored()  # only set() writes the file
+
     ph = h(c["salt"] + "BVGdisp")
     token = call("/api/auth/login", {"nonce": c["nonce"], "response": h(ph + c["nonce"])})["session"]
 

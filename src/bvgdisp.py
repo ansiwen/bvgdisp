@@ -59,7 +59,6 @@ _AP_RETRY_MS = const(5 * 60 * 1000)
 _RENDER_CYCLE_MS = const(1000)
 # Colors as tuples (R, G, B)
 _RED = const((120, 0, 0))
-_YELLOW = const((255, 180, 0))
 _BVG = const((255, 170, 0))
 _WHITE = const((255, 255, 255))
 
@@ -93,7 +92,6 @@ _WDT_MS = const(8000)  # hardware timeout, at most 8388 on rp2
 # WATCHDOG_BASE of the pico-sdk, and the ENABLE bit of its CTRL register
 _WATCHDOG_BASE_RP2040 = const(0x40058000)
 _WATCHDOG_BASE_RP2350 = const(0x400d8000)
-_WATCHDOG_BASE = _WATCHDOG_BASE_RP2350
 _WATCHDOG_CTRL_ENABLE = const(1 << 30)
 _B_DISP = const(0)
 _B_RENDER = const(1)
@@ -269,10 +267,10 @@ def network_connect(SSID, PSK):
     return False
 
 
-def ensure_internet_or_reset(timeout=15):
-    """Blocking TCP connectivity test. Resets the device if it fails. The
-    API's host counts, so an efa-proxy on the LAN works without internet;
-    1.1.1.1 covers an API that is down for a moment."""
+def internet_ok(timeout=15):
+    """Blocking TCP connectivity test. The API's host counts, so an
+    efa-proxy on the LAN works without internet; 1.1.1.1 covers an API that
+    is down for a moment."""
     err = None
     hosts = [("1.1.1.1", 80)]
     try:
@@ -286,13 +284,11 @@ def ensure_internet_or_reset(timeout=15):
             s.settimeout(timeout)
             s.connect(socket.getaddrinfo(host, port)[0][-1])
             s.close()
-            return
+            return True
         except Exception as e:
             err = e
     crashlog.print_error("Connectivity test failed", err)
-    console("No Internet. Restarting...")
-    time.sleep(1)
-    machine.reset()
+    return False
 
 def parse_iso_to_epoch(date_str):
     # Split off timezone
@@ -1432,21 +1428,27 @@ async def main():
     ap_mode = not (ssid_set and network_connect(ssid, settings.get("WIFI_PASSWORD")))
     if ap_mode:
         start_ap_mode()
-    else:
-        ensure_internet_or_reset()
-        console("connected to internet")
 
     # Start web server for settings configuration
     web_server = await start_web_server(port=80)
 
-    if ap_mode:
-        # In AP mode, only run the web server for configuration. With an
-        # SSID set, the WiFi was only down at boot, eg. after a power cut,
+    # before the test, so that a wrong API_URL can be fixed in the web UI
+    # on a network without internet
+    no_internet = not ap_mode and not internet_ok()
+    if no_internet:
+        console("No Internet.")
+    elif not ap_mode:
+        console("connected to internet")
+
+    if ap_mode or no_internet:
+        # Only run the web server for configuration. With an SSID set, the
+        # WiFi or the internet was only down at boot, eg. after a power cut,
         # when the router is slower than the display: try again, once
         # nobody has used the web UI for a while.
         while not (ssid_set and idle_ms() > _AP_RETRY_MS):
             await asyncio.sleep(10)
-        crashlog.write("=== uptime %ds: no WiFi, retrying\n" % (time.ticks_ms() // 1000))
+        crashlog.write("=== uptime %ds: no %s, retrying\n" % (
+            time.ticks_ms() // 1000, "internet" if no_internet else "WiFi"))
         machine.reset()
     else:
         # Normal mode: run data fetcher and display
@@ -1500,5 +1502,7 @@ finally:
         machine.reset()
     # a started WDT would reset the board under the REPL or during a file
     # sync, and machine.WDT can't stop it: clear the ENABLE bit of CTRL
+    # (the RP2040's address isn't mapped on the RP2350, and vice versa)
     import os
-    machine.mem32[_WATCHDOG_BASE] &= ~_WATCHDOG_CTRL_ENABLE
+    machine.mem32[_WATCHDOG_BASE_RP2350 if "RP2350" in os.uname().machine
+                  else _WATCHDOG_BASE_RP2040] &= ~_WATCHDOG_CTRL_ENABLE

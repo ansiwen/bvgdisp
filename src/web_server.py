@@ -19,6 +19,8 @@ _MAX_NONCES = const(8)
 # a client that connects and sends nothing must not hold one of the few
 # sockets for good
 _REQUEST_TIMEOUT = const(10)
+# need a session, whatever the method
+_PROTECTED = ("/api/auth/password", "/api/settings", "/api/restart")
 MAX_BODY_SIZE = 4096  # settings JSON is well below 1 KB
 _CHUNK_SIZE = const(1024)  # bytes per write() when sending responses
 
@@ -276,7 +278,11 @@ async def handle_client(reader, writer):
             print(f"Request: {method} {path}")
 
         # Route handling
-        if path == "/" or path == "/index.html":
+        if path in _PROTECTED and not verify_session(headers.get("x-session")):
+            await send_response(writer, "401 Unauthorized", "application/json",
+                                '{"error":"Not authenticated"}')
+
+        elif path == "/" or path == "/index.html":
             await send_file(writer, "assets/index.html", "text/html; charset=utf-8")
 
         elif path == "/api/auth/challenge" and method == "GET":
@@ -325,112 +331,76 @@ async def handle_client(reader, writer):
 
         elif path == "/api/auth/password" and method == "POST":
             # Change password
-            token = headers.get("x-session")
-            if not verify_session(token):
-                await send_response(
-                    writer,
-                    "401 Unauthorized",
-                    "application/json",
-                    '{"error":"Not authenticated"}',
+            try:
+                data = json.loads(body)
+                success, msg = change_password(
+                    data.get("nonce"),
+                    data.get("old_response"),
+                    data.get("encrypted_new_hash"),
+                    data.get("new_salt"),
                 )
-            else:
-                try:
-                    data = json.loads(body)
-                    success, msg = change_password(
-                        data.get("nonce"),
-                        data.get("old_response"),
-                        data.get("encrypted_new_hash"),
-                        data.get("new_salt"),
+                if success:
+                    await send_response(
+                        writer, "200 OK", "application/json", '{"status":"ok"}'
                     )
-                    if success:
-                        await send_response(
-                            writer, "200 OK", "application/json", '{"status":"ok"}'
-                        )
-                    else:
-                        await send_response(
-                            writer,
-                            "400 Bad Request",
-                            "application/json",
-                            json.dumps({"error": msg}),
-                        )
-                except Exception as e:
-                    print(f"Password change error: {e}")
+                else:
                     await send_response(
                         writer,
                         "400 Bad Request",
                         "application/json",
-                        '{"error":"Invalid request"}',
+                        json.dumps({"error": msg}),
                     )
+            except Exception as e:
+                print(f"Password change error: {e}")
+                await send_response(
+                    writer,
+                    "400 Bad Request",
+                    "application/json",
+                    '{"error":"Invalid request"}',
+                )
 
         elif path == "/api/settings" and method == "GET":
             # Read current settings (requires auth)
-            token = headers.get("x-session")
-            if not verify_session(token):
-                await send_response(
-                    writer,
-                    "401 Unauthorized",
-                    "application/json",
-                    '{"error":"Not authenticated"}',
-                )
-            else:
-                # Don't expose password hash or salt, nor the WiFi password:
-                # the setup mode's network is open, and the default login
-                # password is public. A POST without it keeps the old one.
-                all_settings = settings.get()
-                all_settings.pop("PASSWORD_HASH", None)
-                all_settings.pop("PASSWORD_SALT", None)
-                all_settings.pop("WIFI_PASSWORD", None)
-                await send_response(
-                    writer, "200 OK", "application/json", json.dumps(all_settings)
-                )
+            # Don't expose password hash or salt, nor the WiFi password:
+            # the setup mode's network is open, and the default login
+            # password is public. A POST without it keeps the old one.
+            all_settings = settings.get()
+            all_settings.pop("PASSWORD_HASH", None)
+            all_settings.pop("PASSWORD_SALT", None)
+            all_settings.pop("WIFI_PASSWORD", None)
+            await send_response(
+                writer, "200 OK", "application/json", json.dumps(all_settings)
+            )
 
         elif path == "/api/settings" and method == "POST":
             # Save settings (requires auth)
-            token = headers.get("x-session")
-            if not verify_session(token):
+            try:
+                new_settings = json.loads(body)
+                # Don't allow setting password through this endpoint
+                new_settings.pop("PASSWORD_HASH", None)
+                new_settings.pop("PASSWORD_SALT", None)
+                settings.set(new_settings)
                 await send_response(
-                    writer,
-                    "401 Unauthorized",
-                    "application/json",
-                    '{"error":"Not authenticated"}',
+                    writer, "200 OK", "application/json", '{"status":"ok"}'
                 )
-            else:
-                try:
-                    new_settings = json.loads(body)
-                    # Don't allow setting password through this endpoint
-                    new_settings.pop("PASSWORD_HASH", None)
-                    new_settings.pop("PASSWORD_SALT", None)
-                    settings.set(new_settings)
-                    await send_response(
-                        writer, "200 OK", "application/json", '{"status":"ok"}'
-                    )
-                except Exception as e:
-                    print("saving settings failed:", e)
-                    await send_response(
-                        writer, "500 Internal Server Error", "text/plain", str(e)
-                    )
+            except Exception as e:
+                print("saving settings failed:", e)
+                await send_response(
+                    writer, "500 Internal Server Error", "text/plain", str(e)
+                )
 
         elif path == "/api/restart" and method == "POST":
             # Restart device (requires auth)
-            token = headers.get("x-session")
-            if not verify_session(token):
-                await send_response(
-                    writer,
-                    "401 Unauthorized",
-                    "application/json",
-                    '{"error":"Not authenticated"}',
-                )
-            else:
-                await send_response(
-                    writer, "200 OK", "application/json", '{"status":"restarting"}'
-                )
-                await writer.drain()
-                writer.close()
-                await writer.wait_closed()
-                import machine
+            await send_response(
+                writer, "200 OK", "application/json", '{"status":"restarting"}'
+            )
+            await writer.drain()
+            writer.close()
+            await writer.wait_closed()
+            import machine
 
-                await asyncio.sleep(0.5)  # Give time for response to be sent
-                machine.reset()
+            await asyncio.sleep(0.5)  # Give time for response to be sent
+            machine.reset()
 
         else:
             await send_response(writer, "404 Not Found", "text/plain", "Not Found")
