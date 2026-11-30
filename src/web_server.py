@@ -10,14 +10,36 @@ import assetfiles
 # Session management
 _sessions = {}  # token -> last_activity_time
 _nonces = {}  # nonce -> expiry_time
-SESSION_TIMEOUT = 600  # 10 minutes in seconds
-NONCE_TIMEOUT = 60  # 1 minute for nonce validity
+SESSION_TIMEOUT = 600 * 1000  # 10 minutes, in _now() units (ms)
+NONCE_TIMEOUT = 60 * 1000  # 1 minute for nonce validity
 # Both tables are bounded: otherwise anyone on the network could fill the
 # heap within a minute with challenge requests, and crash the device
 _MAX_SESSIONS = const(4)
 _MAX_NONCES = const(8)
+# a client that connects and sends nothing must not hold one of the few
+# sockets for good
+_REQUEST_TIMEOUT = const(10)
 MAX_BODY_SIZE = 4096  # settings JSON is well below 1 KB
 _CHUNK_SIZE = const(1024)  # bytes per write() when sending responses
+
+
+_clock_ms = 0
+_clock_last = time.ticks_ms()
+
+
+def _now():
+    """ms since boot for session and nonce expiry, and every call is at
+    least 1 later than the one before, so _add_bounded() always finds the
+    oldest entry. Not the RTC: the fetch task sets it from the HTTP Date
+    header, which jumps it.
+    shortcut: ticks wrap after 12.4 days, so this only counts gaps between
+    two calls below that; sessions last 10 minutes, so a longer gap
+    expires them anyway."""
+    global _clock_ms, _clock_last
+    t = time.ticks_ms()
+    _clock_ms += max(time.ticks_diff(t, _clock_last), 1)
+    _clock_last = t
+    return _clock_ms
 
 
 def _generate_hex(length=16):
@@ -42,7 +64,7 @@ def _add_bounded(table, key, value, max_len):
 
 def _cleanup_expired():
     """Remove expired sessions and nonces"""
-    now = time.time()
+    now = _now()
     expired_sessions = [t for t, ts in _sessions.items() if now - ts > SESSION_TIMEOUT]
     for t in expired_sessions:
         del _sessions[t]
@@ -56,7 +78,7 @@ def create_challenge():
     _cleanup_expired()
     nonce = _generate_hex(16)
     salt = settings.get("PASSWORD_SALT")
-    _add_bounded(_nonces, nonce, time.time() + NONCE_TIMEOUT, _MAX_NONCES)
+    _add_bounded(_nonces, nonce, _now() + NONCE_TIMEOUT, _MAX_NONCES)
     return nonce, salt
 
 
@@ -82,7 +104,7 @@ def verify_login(nonce, response):
 
     # Create session
     token = _generate_hex(24)
-    _add_bounded(_sessions, token, time.time(), _MAX_SESSIONS)
+    _add_bounded(_sessions, token, _now(), _MAX_SESSIONS)
     return token
 
 
@@ -93,7 +115,7 @@ def verify_session(token):
     if not token or token not in _sessions:
         return False
 
-    _sessions[token] = time.time()
+    _sessions[token] = _now()
     return True
 
 
@@ -234,7 +256,8 @@ async def send_file(writer, path, content_type):
 async def handle_client(reader, writer):
     """Handle incoming HTTP requests"""
     try:
-        method, path, headers, body = await parse_request(reader)
+        method, path, headers, body = await asyncio.wait_for(
+            parse_request(reader), _REQUEST_TIMEOUT)
 
         if not method:
             writer.close()
@@ -401,6 +424,8 @@ async def handle_client(reader, writer):
         else:
             await send_response(writer, "404 Not Found", "text/plain", "Not Found")
 
+    except asyncio.TimeoutError:
+        print("request timed out")
     except Exception as e:
         print(f"Error handling request: {e}")
         import sys

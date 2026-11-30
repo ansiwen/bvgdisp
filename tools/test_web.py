@@ -50,4 +50,13 @@ assert not w.verify_session(tokens[0]) and not w.verify_session(tokens[1])
 assert all(w.verify_session(t) for t in tokens[2:])
 w.logout(tokens[-1])
 assert not w.verify_session(tokens[-1])
+# expiry follows the device's own clock, not the RTC
+nonce, _ = w.create_challenge()
+t = login(nonce)
+assert w.verify_session(t)
+w._clock_ms += w.SESSION_TIMEOUT + 1
+assert not w.verify_session(t), "an idle session must expire"
+nonce, _ = w.create_challenge()
+w._clock_ms += w.NONCE_TIMEOUT + 1
+assert login(nonce) is None, "an old nonce must expire"
 print("OK")
