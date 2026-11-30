@@ -199,7 +199,7 @@ The chip registers don't suit your panel. Try another `SPWM_PROFILE` in `hw_conf
 - Check that your Station ID is correct
 - Verify the API URL is accessible
 - Ensure at least one transport type is enabled
-- The display shows the next 14 departures within 10 hours: from 100 minutes on as hours, eg. `2h`. A stop without departures in that time leaves the display empty
+- The display shows the next 14 departures within 9.5 hours: from 100 minutes on as the nearest hour, eg. `2h` for 100 minutes. A stop without departures in that time leaves the display empty
 
 ## Dependencies
 

@@ -44,7 +44,7 @@ _FETCH_TIMEOUT = const(20)
 # the minutes ahead the API is asked for, with results=14 as the limit
 # that counts: so at night, the first departures of the morning show. Both
 # vbb-rest and efa-proxy only look 10 minutes ahead without a duration.
-_DURATION_MIN = const(600)
+_DURATION_MIN = const(570)  # 9.5 h: the longest ETA eta_text() can show
 _WIFI_PM = const(0xA11140)  # WiFi power saving off, for some slow APs
 # failed reconnects before the WiFi chip is powered off and on again
 _WIFI_RECONNECTS = const(3)
@@ -81,8 +81,9 @@ _LINE_MIN_WIDTH = const(13)
 # setting: with 45, it rounds up from 15 s past a full minute
 _ETA_CORRECTION_MAX = const(59)
 # the longest ETA in minutes that eta_text() fits into _ETA_WIDTH, "9h":
-# a departure further ahead, possible with WALK_DELAY, isn't shown
-_ETA_MAX_MIN = const(599)
+# from 570 it would be "10h". A departure further ahead, possible with
+# WALK_DELAY, isn't shown.
+_ETA_MAX_MIN = const(569)
 
 # Reset the device when the program crashes. Set to False for debugging,
 # to keep the device stopped at the REPL after the backtrace.
@@ -856,14 +857,15 @@ _empty_states = [None, "", "", 0, 0, False, 0, 0]
 # them on the heap, which can trigger a gc.collect() on a full heap
 def eta_text(eta):
     """The ETA column's text for eta minutes: "" for 0 ("now", blinking),
-    minutes up to 99', then whole hours, "1h" to "9h". "100'" (16 px) or
-    "10h" (14 px) wouldn't fit into _ETA_WIDTH; "99'" just does (12 px with
-    the spacing column, which may stick out)."""
+    minutes below 100, then the nearest hour: 100 minutes is "2h", so it
+    counts down from "2h" straight to "99'". "100'" (16 px) or "10h" (14 px)
+    wouldn't fit into _ETA_WIDTH; "99'" just does (12 px with the spacing
+    column, which may stick out)."""
     if not eta:
         return ""
     if eta < 100:
         return "%d'" % eta
-    return "%dh" % (eta // 60)
+    return "%dh" % ((eta + 30) // 60)
 
 @micropython.native
 def render_row(i, eta, line, line_size, typ, dest, bg_col, line_width, force, colored, sub_colors):
