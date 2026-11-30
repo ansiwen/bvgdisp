@@ -79,7 +79,9 @@ _FRAME_DELAY_MS = const(1000//_FRAME_RATE)
 _DEST_SCROLL_INIT = const(-_FRAME_RATE*_DEST_SCROLL_DELAY)
 _LINE_MIN_WIDTH = const(13)
 # ETA_CORRECTION, the seconds added before flooring the ETA to minutes, is a
-# setting: with 45, it rounds up from 15 s past a full minute
+# setting: with 45, it rounds up from 15 s past a full minute. A negative
+# one also hides a departure that many seconds earlier, as WALK_DELAY does.
+_ETA_CORRECTION_MIN = const(-59)
 _ETA_CORRECTION_MAX = const(59)
 # the longest ETA in minutes that eta_text() fits into _ETA_WIDTH, "9h":
 # from 570 it would be "10h". A departure further ahead, possible with
@@ -983,7 +985,7 @@ async def render_task():
             data = _dep_data
             now = time.time()
             walk_delay = settings.get("WALK_DELAY") * 60
-            eta_correction = settings.get_int("ETA_CORRECTION", 0, _ETA_CORRECTION_MAX)
+            eta_correction = settings.get_int("ETA_CORRECTION", _ETA_CORRECTION_MIN, _ETA_CORRECTION_MAX)
             update_warn_times()
             new_colored = settings.get("COLORED")
             new_sub_colors = settings.get("SUBWAY_COLORS")

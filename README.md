@@ -148,7 +148,7 @@ Settings available:
 - **Walk Delay** - Time in minutes to walk to the station (hides departures you can't catch)
 - **Language** - German or English, for the warnings and the device's own messages on the display
 - **Update Interval** - Seconds between two requests to the API (5-600, default 10)
-- **ETA Correction** - Seconds added to the time left before it's rounded down to minutes (0-59, default 45: a departure in less than 15 s shows as now, in 15-74 s as 1')
+- **ETA Correction** - Seconds added to the time left before it's rounded down to minutes (-59 to 59, default 0: a departure in less than 60 s shows as now, in 60-119 s as 1'). With 45, less than 15 s shows as now and 15-74 s as 1'. A negative value also hides departures earlier: with -30, 30-89 s shows as now and less than 30 s isn't shown
 - **Warning Duration** - Seconds the warning ticker runs in the bottom row each time (0-3600, default 45, 0 for never)
 - **Warning Pause** - Seconds the bottom row shows departures between two runs of the ticker (0-3600, default 30)
 - **Destination Offset** - Pixel offset for destination text alignment
@@ -171,7 +171,7 @@ Settings are stored in `/settings.json` on the device. Default values:
   "WALK_DELAY": 0,
   "LANGUAGE": "de",
   "FETCH_DELAY": 10,
-  "ETA_CORRECTION": 45,
+  "ETA_CORRECTION": 0,
   "WARN_DURATION": 45,
   "WARN_PAUSE": 30,
   "COLORED": true,
