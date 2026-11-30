@@ -199,6 +199,7 @@ The chip registers don't suit your panel. Try another `SPWM_PROFILE` in `hw_conf
 - Check that your Station ID is correct
 - Verify the API URL is accessible
 - Ensure at least one transport type is enabled
+- At night, a stop may have no departures in the next 60 minutes: then the display stays empty
 
 ## Dependencies
 

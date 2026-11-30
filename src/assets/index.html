@@ -661,6 +661,11 @@
         ];
         const API_CUSTOM = 'custom';
 
+        function stationIdValue(id) {
+            id = id.trim();
+            return /^\d+$/.test(id) ? parseInt(id) : id;
+        }
+
         function normalizeUrl(url) {
             return url.trim().replace(/\/+$/, '');
         }
@@ -817,7 +822,9 @@
                 WIFI_SSID: document.getElementById('wifi-ssid').value,
                 WIFI_PASSWORD: document.getElementById('wifi-password').value,
                 API_URL: document.getElementById('api-url').value,
-                STATION_ID: parseInt(document.getElementById('station-id').value),
+                // a number as before, eg. VBB's 900100003, or a DHID as text,
+                // eg. de:08212:1011 from efa-proxy
+                STATION_ID: stationIdValue(document.getElementById('station-id').value),
                 FILTERED: filtered,
                 WALK_DELAY: parseInt(document.getElementById('walk-delay').value),
                 LANGUAGE: document.getElementById('language').value,
