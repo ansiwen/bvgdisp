@@ -791,10 +791,15 @@
                     stations.forEach(station => {
                         const item = document.createElement('div');
                         item.className = 'search-result-item';
-                        item.innerHTML = `
-                            <div class="search-result-name">${station.name}</div>
-                            <div class="search-result-id">ID: ${station.id}</div>
-                        `;
+                        // textContent: names come from the API, which may be
+                        // another server or on an unencrypted path
+                        for (const [cls, text] of [['search-result-name', station.name],
+                                                   ['search-result-id', `ID: ${station.id}`]]) {
+                            const div = document.createElement('div');
+                            div.className = cls;
+                            div.textContent = text;
+                            item.appendChild(div);
+                        }
                         item.onclick = () => selectStation(station);
                         resultsDiv.appendChild(item);
                     });
@@ -872,10 +877,15 @@
             const container = document.getElementById('filtered-container');
             const div = document.createElement('div');
             div.className = 'filtered-input';
-            div.innerHTML = `
-                <input type="text" placeholder="Line name (e.g., U5)" value="${value}">
-                <button type="button" onclick="this.parentElement.remove()">Remove</button>
-            `;
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.placeholder = 'Line name (e.g., U5)';
+            input.value = value;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = 'Remove';
+            button.onclick = () => div.remove();
+            div.append(input, button);
             container.appendChild(div);
         }
 
