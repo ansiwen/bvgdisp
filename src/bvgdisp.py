@@ -1445,8 +1445,16 @@ async def main():
         # WiFi or the internet was only down at boot, eg. after a power cut,
         # when the router is slower than the display: try again, once
         # nobody has used the web UI for a while.
+        rounds = 0
         while not (ssid_set and idle_ms() > _AP_RETRY_MS):
             await asyncio.sleep(10)
+            rounds += 1
+            # the internet often comes back a minute or two after the
+            # WiFi: test again once a minute, while nobody uses the web UI
+            # (internet_ok() blocks it for up to 30 s)
+            if (no_internet and rounds % 6 == 0 and idle_ms() > 60000
+                    and internet_ok()):
+                break
         crashlog.write("=== uptime %ds: no %s, retrying\n" % (
             time.ticks_ms() // 1000, "internet" if no_internet else "WiFi"))
         machine.reset()

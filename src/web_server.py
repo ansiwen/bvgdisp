@@ -20,7 +20,7 @@ _MAX_NONCES = const(8)
 # sockets for good
 _REQUEST_TIMEOUT = const(10)
 # need a session, whatever the method
-_PROTECTED = ("/api/auth/password", "/api/settings", "/api/restart")
+_PROTECTED = const(("/api/auth/password", "/api/settings", "/api/restart"))
 MAX_BODY_SIZE = 4096  # settings JSON is well below 1 KB
 _CHUNK_SIZE = const(1024)  # bytes per write() when sending responses
 
