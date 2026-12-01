@@ -2,7 +2,7 @@
 # port: the status line and headers in _recv_buf, the Date header that sets
 # the clock, the timestamps with their time zones, the departures and the
 # choice of the warning. efa-proxy has to send what these read. Also the
-# fetch task's reset after 30 minutes without data.
+# fetch task's reset after 30 minutes of only network errors.
 #
 #   micropython tools/test_parse.py
 import sys, builtins
