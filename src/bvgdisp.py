@@ -52,9 +52,9 @@ _WIFI_ROUND_S = const(10)
 # without new data for this long, log it and show _NO_DATA_MSGS in the ticker
 _NO_DATA_MS = const(5 * 60 * 1000)
 _NO_DATA_MSGS = {"de": "Keine Verbindung *** ", "en": "No connection *** "}
-# without new data for this long while the WiFi reports a connection, reset:
-# the WiFi chip may pass nothing, and it's only power cycled when it reports
-# no connection
+# reset after this long with the WiFi connected but only network errors: the
+# WiFi chip may pass nothing, and it's only power cycled when it reports no
+# connection
 _NO_DATA_RESET_MS = const(30 * 60 * 1000)
 # in AP mode with an SSID set, reset to retry the WiFi after this long
 # without a request to the web server
@@ -1257,6 +1257,10 @@ async def data_fetch_task():
     request = None
     request_version = -1  # the settings.version() request was made for
     last_ok = time.ticks_ms()  # of the last fetch that brought data
+    # of the last sign that a reset can't help: an answer, an error that
+    # isn't a network error (eg. HTTP 503, a bad API_URL), or the WiFi down
+    # (handled by the reconnects)
+    alive = last_ok
     last_err = None
     no_data = False  # the no data message is shown
     wifi_wait = 0  # fetch rounds before the next reconnect attempt
@@ -1265,6 +1269,7 @@ async def data_fetch_task():
         _beats[_B_FETCH] = time.ticks_ms()
         try:
             if not _wlan.isconnected():
+                alive = time.ticks_ms()
                 last_err = "WiFi status %d" % _wlan.status()
                 if wifi_wait > 0:
                     wifi_wait -= 1
@@ -1300,14 +1305,18 @@ async def data_fetch_task():
                     when = time.time() + int(settings.get("WALK_DELAY")) * 60
                 # http_get() has no timeout: without this, a server or link that
                 # stops responding mid-request would hang the fetch task forever
-                if await asyncio.wait_for(fetch(request, when), _FETCH_TIMEOUT):
+                clock_only = await asyncio.wait_for(fetch(request, when), _FETCH_TIMEOUT)
+                alive = time.ticks_ms()
+                if clock_only:
                     continue
-                last_ok = time.ticks_ms()
+                last_ok = alive
                 no_data = False  # fetch() replaced the no data message
         except asyncio.TimeoutError:
             last_err = "timeout"
             print("fetch timed out")
         except Exception as e:
+            if not isinstance(e, OSError):
+                alive = time.ticks_ms()
             last_err = repr(e)
             crashlog.print_error("Fetch task failed", e)
 
@@ -1317,9 +1326,8 @@ async def data_fetch_task():
                 time.ticks_ms() // 1000, _NO_DATA_MS // 1000, last_err))
             set_warn_msg(_NO_DATA_MSGS[language()])
         # not logged: the no data line above already is, once per boot
-        if (_wlan.isconnected()
-                and time.ticks_diff(time.ticks_ms(), last_ok) > _NO_DATA_RESET_MS):
-            print("no data for %d min, resetting" % (_NO_DATA_RESET_MS // 60000))
+        if time.ticks_diff(time.ticks_ms(), alive) > _NO_DATA_RESET_MS:
+            print("only network errors for %d min, resetting" % (_NO_DATA_RESET_MS // 60000))
             machine.reset()
 
         if __debug__:

@@ -92,10 +92,11 @@ assert g["pick_warning"](warnings, now) == "Now: x *** "
 assert g["pick_warning"]([], now) == ""
 assert g["pick_warning"](warnings[:1], now) == ""  # below 100 alone
 
-# The safety net: the fetch task resets the device after 30 minutes without
-# data while the WiFi reports a connection, but not while it reports none
-# (then it reconnects, and power cycles the chip). Real data_fetch_task(),
-# with a fake clock that jumps 5 s per reading, and a failing fetch.
+# The safety net: the fetch task resets the device after 30 minutes with
+# the WiFi connected but only network errors, for a chip that passes
+# nothing. Not while the WiFi is down (then it reconnects, and power cycles
+# the chip), nor when the API answers with an error (a reset can't help).
+# Real data_fetch_task(), with a fake clock that jumps 5 s per reading.
 import time, asyncio
 class Reset(BaseException): pass
 class Stop(BaseException): pass  # BaseException: the task catches Exception
@@ -109,14 +110,15 @@ class fake_time:
     ticks_ms = ticks_ms
     ticks_add = time.ticks_add
     ticks_diff = time.ticks_diff
+    time = time.time
 class fake_asyncio:
     TimeoutError = asyncio.TimeoutError
     wait_for = asyncio.wait_for
     def sleep(s): return asyncio.sleep_ms(0)
 class fake_wlan:
-    up = True
-    def isconnected(self): return fake_wlan.up
-    def status(self): return 3 if fake_wlan.up else -1
+    up_from = 0  # clock time the WiFi connects at
+    def isconnected(self): return clock[0] >= fake_wlan.up_from
+    def status(self): return 3 if self.isconnected() else -1
     def __getattr__(self, name): return lambda *a, **k: None
 logged = []
 class fake_crashlog:
@@ -126,10 +128,16 @@ class fake_machine:
     def reset(): raise Reset
 async def no_answer(request, when):
     raise OSError(113)  # EHOSTUNREACH
+async def answer_ok(request, when):
+    return response(b"HTTP/1.1 200 OK\nDate: Mon, 05 Jan 2026 19:17:30 GMT\n",
+                    b'{"departures": []}')[0]
+async def answer_503(request, when):
+    return response(b"HTTP/1.1 503 Service Unavailable\n")[0]
 g.update({"time": fake_time, "asyncio": fake_asyncio, "_wlan": fake_wlan(),
-          "crashlog": fake_crashlog, "machine": fake_machine, "http_get": no_answer})
-def fetch_until_reset(wifi_up, hours=2):
-    fake_wlan.up = wifi_up
+          "crashlog": fake_crashlog, "machine": fake_machine})
+def fetch_until_reset(http_get, wifi_up_from=0, hours=2):
+    g["http_get"] = http_get
+    fake_wlan.up_from = wifi_up_from
     clock[0], clock[1] = 0, hours * 3600000
     del logged[:]
     try:
@@ -138,9 +146,21 @@ def fetch_until_reset(wifi_up, hours=2):
         return clock[0]
     except Stop:
         return None
-t = fetch_until_reset(True)
-assert t and 30 * 60000 < t <= 31 * 60000, t
+MIN = 60000
+t = fetch_until_reset(no_answer)
+assert t and 30 * MIN < t <= 31 * MIN, t
 # logged once, at 5 minutes, not again for the reset
 assert len(logged) == 1 and "no data" in logged[0], logged
-assert fetch_until_reset(False) is None, "reset while the WiFi is down"
+assert fetch_until_reset(no_answer, 3 * 3600000) is None, "reset while the WiFi is down"
+# after an hour without WiFi: 30 minutes after it was last seen down (a
+# round of up to 20 s before it's back), not at once
+t = fetch_until_reset(no_answer, 60 * MIN)
+assert t and 89 * MIN < t <= 91 * MIN, t
+assert fetch_until_reset(answer_503) is None, "reset while the API answers"
+g["_dep_data"] = None
+assert fetch_until_reset(answer_ok) is None and g["_dep_data"] == [], "reset with data"
+# a bad API_URL is a ValueError from make_request(): a reset can't fix it
+g["settings"]._save = lambda: None  # not to this machine's /settings.json
+g["settings"].set("API_URL", "ftp://example.org")
+assert fetch_until_reset(no_answer) is None, "reset for a bad API_URL"
 print("OK")
