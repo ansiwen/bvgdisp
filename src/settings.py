@@ -26,7 +26,7 @@ DEFAULT_SETTINGS = {
     "NIGHT_END": "06:00",
     "NIGHT_DIMMING": 3,
     # seconds between two requests to the API
-    "FETCH_DELAY": 10,
+    "FETCH_DELAY": 30,
     # seconds added to the time left before it's floored to minutes, -120
     # to 120: with 0, 0-59 s shows "now", 60-119 s 1'; with 45, 0-14 s "now",
     # 15-74 s 1'; with -30, 30-89 s "now", and less than 30 s is hidden

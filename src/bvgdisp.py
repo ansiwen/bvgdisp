@@ -1,5 +1,4 @@
 import time
-import socket
 import machine
 import network
 import asyncio
@@ -53,6 +52,10 @@ _WIFI_ROUND_S = const(10)
 # without new data for this long, log it and show _NO_DATA_MSGS in the ticker
 _NO_DATA_MS = const(5 * 60 * 1000)
 _NO_DATA_MSGS = {"de": "Keine Verbindung *** ", "en": "No connection *** "}
+# without new data for this long while the WiFi reports a connection, reset:
+# the WiFi chip may pass nothing, and it's only power cycled when it reports
+# no connection
+_NO_DATA_RESET_MS = const(30 * 60 * 1000)
 # in AP mode with an SSID set, reset to retry the WiFi after this long
 # without a request to the web server
 _AP_RETRY_MS = const(5 * 60 * 1000)
@@ -266,33 +269,6 @@ def network_connect(SSID, PSK):
     console("Failed to connect.")
     return False
 
-
-def internet_ok(timeout=15):
-    """Blocking TCP connectivity test. The API's host counts, so an
-    efa-proxy on the LAN works without internet; 1.1.1.1 covers an API that
-    is down for a moment."""
-    err = None
-    hosts = [("1.1.1.1", 80)]
-    try:
-        host, port = make_request()[:2]
-        hosts.insert(0, (host, port))
-    except Exception as e:  # bad API_URL: the web UI is the way to fix it
-        err = e
-    for host, port in hosts:
-        # closed on every path: a socket holds one of lwIP's few TCP slots
-        # until it's closed or collected, and the test repeats while waiting
-        try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            try:
-                s.settimeout(timeout)
-                s.connect(socket.getaddrinfo(host, port)[0][-1])
-                return True
-            finally:
-                s.close()
-        except Exception as e:
-            err = e
-    crashlog.print_error("Connectivity test failed", err)
-    return False
 
 def parse_iso_to_epoch(date_str):
     # Split off timezone
@@ -1340,6 +1316,11 @@ async def data_fetch_task():
             crashlog.write("=== uptime %ds: no data for %d s, last error: %s\n" % (
                 time.ticks_ms() // 1000, _NO_DATA_MS // 1000, last_err))
             set_warn_msg(_NO_DATA_MSGS[language()])
+        # not logged: the no data line above already is, once per boot
+        if (_wlan.isconnected()
+                and time.ticks_diff(time.ticks_ms(), last_ok) > _NO_DATA_RESET_MS):
+            print("no data for %d min, resetting" % (_NO_DATA_RESET_MS // 60000))
+            machine.reset()
 
         if __debug__:
             print("memfree:", gc.mem_free())
@@ -1436,31 +1417,14 @@ async def main():
     # Start web server for settings configuration
     web_server = await start_web_server(port=80)
 
-    # before the test, so that a wrong API_URL can be fixed in the web UI
-    # on a network without internet
-    no_internet = not ap_mode and not internet_ok()
-    if no_internet:
-        console("No Internet.")
-    elif not ap_mode:
-        console("connected to internet")
-
-    if ap_mode or no_internet:
-        # Only run the web server for configuration. With an SSID set, the
-        # WiFi or the internet was only down at boot, eg. after a power cut,
+    if ap_mode:
+        # In AP mode, only run the web server for configuration. With an
+        # SSID set, the WiFi was only down at boot, eg. after a power cut,
         # when the router is slower than the display: try again, once
         # nobody has used the web UI for a while.
-        rounds = 0
         while not (ssid_set and idle_ms() > _AP_RETRY_MS):
             await asyncio.sleep(10)
-            rounds += 1
-            # the internet often comes back a minute or two after the
-            # WiFi: test again once a minute, while nobody uses the web UI
-            # (internet_ok() blocks it for up to 30 s)
-            if (no_internet and rounds % 6 == 0 and idle_ms() > 60000
-                    and internet_ok()):
-                break
-        if not no_internet:  # as before: a long outage would flood the log
-            crashlog.write("=== uptime %ds: no WiFi, retrying\n" % (time.ticks_ms() // 1000))
+        crashlog.write("=== uptime %ds: no WiFi, retrying\n" % (time.ticks_ms() // 1000))
         machine.reset()
     else:
         # Normal mode: run data fetcher and display

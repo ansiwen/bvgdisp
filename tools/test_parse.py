@@ -1,8 +1,8 @@
 # Checks how bvgdisp.py reads an API response, in the MicroPython unix
 # port: the status line and headers in _recv_buf, the Date header that sets
 # the clock, the timestamps with their time zones, the departures and the
-# choice of the warning. efa-proxy has to send what these read. Also that
-# the connectivity test closes its sockets when it fails.
+# choice of the warning. efa-proxy has to send what these read. Also the
+# fetch task's reset after 30 minutes without data.
 #
 #   micropython tools/test_parse.py
 import sys, builtins
@@ -92,19 +92,55 @@ assert g["pick_warning"](warnings, now) == "Now: x *** "
 assert g["pick_warning"]([], now) == ""
 assert g["pick_warning"](warnings[:1], now) == ""  # below 100 alone
 
-# internet_ok() repeats while the device waits: a failed test must close
-# its sockets, which hold lwIP's few TCP slots until closed
-class fake_socket:
-    AF_INET = SOCK_STREAM = 0
-    open = [0]
-    class socket:
-        def __init__(self, *a): fake_socket.open[0] += 1
-        def settimeout(self, t): pass
-        def connect(self, a): raise OSError(113)  # EHOSTUNREACH
-        def close(self): fake_socket.open[0] -= 1
-    def getaddrinfo(host, port): return [(0, 0, 0, "", (host, port))]
-g["socket"] = fake_socket
-assert g["internet_ok"]() is False and fake_socket.open[0] == 0, fake_socket.open
-fake_socket.socket.connect = lambda self, a: None
-assert g["internet_ok"]() is True and fake_socket.open[0] == 0, fake_socket.open
+# The safety net: the fetch task resets the device after 30 minutes without
+# data while the WiFi reports a connection, but not while it reports none
+# (then it reconnects, and power cycles the chip). Real data_fetch_task(),
+# with a fake clock that jumps 5 s per reading, and a failing fetch.
+import time, asyncio
+class Reset(BaseException): pass
+class Stop(BaseException): pass  # BaseException: the task catches Exception
+clock = [0, 0]  # now, when to stop
+def ticks_ms():
+    clock[0] += 5000
+    if clock[0] > clock[1]:
+        raise Stop
+    return clock[0]
+class fake_time:
+    ticks_ms = ticks_ms
+    ticks_add = time.ticks_add
+    ticks_diff = time.ticks_diff
+class fake_asyncio:
+    TimeoutError = asyncio.TimeoutError
+    wait_for = asyncio.wait_for
+    def sleep(s): return asyncio.sleep_ms(0)
+class fake_wlan:
+    up = True
+    def isconnected(self): return fake_wlan.up
+    def status(self): return 3 if fake_wlan.up else -1
+    def __getattr__(self, name): return lambda *a, **k: None
+logged = []
+class fake_crashlog:
+    def write(text): logged.append(text)
+    def print_error(msg, e): pass
+class fake_machine:
+    def reset(): raise Reset
+async def no_answer(request, when):
+    raise OSError(113)  # EHOSTUNREACH
+g.update({"time": fake_time, "asyncio": fake_asyncio, "_wlan": fake_wlan(),
+          "crashlog": fake_crashlog, "machine": fake_machine, "http_get": no_answer})
+def fetch_until_reset(wifi_up, hours=2):
+    fake_wlan.up = wifi_up
+    clock[0], clock[1] = 0, hours * 3600000
+    del logged[:]
+    try:
+        asyncio.run(g["data_fetch_task"]())
+    except Reset:
+        return clock[0]
+    except Stop:
+        return None
+t = fetch_until_reset(True)
+assert t and 30 * 60000 < t <= 31 * 60000, t
+# logged once, at 5 minutes, not again for the reset
+assert len(logged) == 1 and "no data" in logged[0], logged
+assert fetch_until_reset(False) is None, "reset while the WiFi is down"
 print("OK")
