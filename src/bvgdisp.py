@@ -56,6 +56,9 @@ _NO_DATA_MSGS = {"de": "Keine Verbindung *** ", "en": "No connection *** "}
 # WiFi chip may pass nothing, and it's only power cycled when it reports no
 # connection
 _NO_DATA_RESET_MS = const(30 * 60 * 1000)
+# the errno of a reset from the peer, eg. a refused connection: unlike the
+# other network errors, it proves that the chip passes packets
+_ECONNRESET = const(104)
 # in AP mode with an SSID set, reset to retry the WiFi after this long
 # without a request to the web server
 _AP_RETRY_MS = const(5 * 60 * 1000)
@@ -1258,8 +1261,8 @@ async def data_fetch_task():
     request_version = -1  # the settings.version() request was made for
     last_ok = time.ticks_ms()  # of the last fetch that brought data
     # of the last sign that a reset can't help: an answer, an error that
-    # isn't a network error (eg. HTTP 503, a bad API_URL), or the WiFi down
-    # (handled by the reconnects)
+    # isn't a network error (eg. HTTP 503, a bad API_URL), a refused
+    # connection, or the WiFi down (handled by the reconnects)
     alive = last_ok
     last_err = None
     no_data = False  # the no data message is shown
@@ -1315,7 +1318,7 @@ async def data_fetch_task():
             last_err = "timeout"
             print("fetch timed out")
         except Exception as e:
-            if not isinstance(e, OSError):
+            if not isinstance(e, OSError) or e.errno == _ECONNRESET:
                 alive = time.ticks_ms()
             last_err = repr(e)
             crashlog.print_error("Fetch task failed", e)

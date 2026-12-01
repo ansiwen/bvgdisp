@@ -128,6 +128,8 @@ class fake_machine:
     def reset(): raise Reset
 async def no_answer(request, when):
     raise OSError(113)  # EHOSTUNREACH
+async def refused(request, when):
+    raise OSError(104)  # ECONNRESET: a server, eg. an efa-proxy, that is down
 async def answer_ok(request, when):
     return response(b"HTTP/1.1 200 OK\nDate: Mon, 05 Jan 2026 19:17:30 GMT\n",
                     b'{"departures": []}')[0]
@@ -157,6 +159,7 @@ assert fetch_until_reset(no_answer, 3 * 3600000) is None, "reset while the WiFi 
 t = fetch_until_reset(no_answer, 60 * MIN)
 assert t and 89 * MIN < t <= 91 * MIN, t
 assert fetch_until_reset(answer_503) is None, "reset while the API answers"
+assert fetch_until_reset(refused) is None, "reset while the server refuses"
 g["_dep_data"] = None
 assert fetch_until_reset(answer_ok) is None and g["_dep_data"] == [], "reset with data"
 # a bad API_URL is a ValueError from make_request(): a reset can't fix it
