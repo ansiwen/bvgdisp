@@ -27,7 +27,7 @@ Below, `MP` is `tools/.deps/micropython/ports/unix/build-standard/micropython`.
 | `disasm.py` | What machine code does a native, viper or asm function compile to? | `python3 tools/disasm.py [--arch armv6m] [file.py] [function]` |
 | `test_web.py` | Does the login work, do sessions and nonces expire, and are their tables bounded? | `$MP tools/test_web.py` |
 | `test_settings.py` | Are null and wrong types cleaned from the settings, when saved and when loaded? | `$MP tools/test_settings.py` |
-| `test_parse.py` | Does the device read an API response right: status, headers, Date, time zones, departures, the warning's choice? Does the fetch task reset after 30 min of only network errors, but not while the WiFi is down, the API answers with an error or refuses the connection, or data arrives? | `$MP tools/test_parse.py` |
+| `test_parse.py` | Does the device read an API response right: status, headers, Date, time zones, departures, the warning's choice? Does the fetch task reset after 30 min of only network errors, but not while the WiFi is down, the API answers with an error, refuses the connection or fails TLS, or data arrives? | `$MP tools/test_parse.py` |
 | `test_wifi_password.py` | Does the web server keep the WiFi password off GET, keep it on a POST without it, and replace it when sent? Do the routes that need a login refuse a request without a session? | `python3 tools/test_wifi_password.py` |
 | `test_ui.js` | Does the web UI keep markup from the API as text, and send the WiFi password only when it changes? Needs playwright (CI installs it) | `node tools/test_ui.js` |
 | `measure_responses.py` | How wide are real destinations and warnings, and how much heap does a parsed response take? | `$MP tools/measure_responses.py resp.json ...` |
