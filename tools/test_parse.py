@@ -1,7 +1,8 @@
 # Checks how bvgdisp.py reads an API response, in the MicroPython unix
 # port: the status line and headers in _recv_buf, the Date header that sets
 # the clock, the timestamps with their time zones, the departures and the
-# choice of the warning. efa-proxy has to send what these read.
+# choice of the warning. efa-proxy has to send what these read. Also that
+# the connectivity test closes its sockets when it fails.
 #
 #   micropython tools/test_parse.py
 import sys, builtins
@@ -90,4 +91,20 @@ warnings.append({"priority": 150, "summary": "Now", "text": "x (Berlin)",
 assert g["pick_warning"](warnings, now) == "Now: x *** "
 assert g["pick_warning"]([], now) == ""
 assert g["pick_warning"](warnings[:1], now) == ""  # below 100 alone
+
+# internet_ok() repeats while the device waits: a failed test must close
+# its sockets, which hold lwIP's few TCP slots until closed
+class fake_socket:
+    AF_INET = SOCK_STREAM = 0
+    open = [0]
+    class socket:
+        def __init__(self, *a): fake_socket.open[0] += 1
+        def settimeout(self, t): pass
+        def connect(self, a): raise OSError(113)  # EHOSTUNREACH
+        def close(self): fake_socket.open[0] -= 1
+    def getaddrinfo(host, port): return [(0, 0, 0, "", (host, port))]
+g["socket"] = fake_socket
+assert g["internet_ok"]() is False and fake_socket.open[0] == 0, fake_socket.open
+fake_socket.socket.connect = lambda self, a: None
+assert g["internet_ok"]() is True and fake_socket.open[0] == 0, fake_socket.open
 print("OK")

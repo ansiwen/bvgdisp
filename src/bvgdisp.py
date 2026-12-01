@@ -279,12 +279,16 @@ def internet_ok(timeout=15):
     except Exception as e:  # bad API_URL: the web UI is the way to fix it
         err = e
     for host, port in hosts:
+        # closed on every path: a socket holds one of lwIP's few TCP slots
+        # until it's closed or collected, and the test repeats while waiting
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s.settimeout(timeout)
-            s.connect(socket.getaddrinfo(host, port)[0][-1])
-            s.close()
-            return True
+            try:
+                s.settimeout(timeout)
+                s.connect(socket.getaddrinfo(host, port)[0][-1])
+                return True
+            finally:
+                s.close()
         except Exception as e:
             err = e
     crashlog.print_error("Connectivity test failed", err)
