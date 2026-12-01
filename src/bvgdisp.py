@@ -1328,8 +1328,9 @@ async def data_fetch_task():
             crashlog.write("=== uptime %ds: no data for %d s, last error: %s\n" % (
                 time.ticks_ms() // 1000, _NO_DATA_MS // 1000, last_err))
             set_warn_msg(_NO_DATA_MSGS[language()])
-        # not logged: the no data line above already is, once per boot
-        if time.ticks_diff(time.ticks_ms(), alive) > _NO_DATA_RESET_MS:
+        # not logged: the no data line above already is, once per boot. Not
+        # while debugging either, like the watchdog.
+        if _RESET_ON_CRASH and time.ticks_diff(time.ticks_ms(), alive) > _NO_DATA_RESET_MS:
             print("only network errors for %d min, resetting" % (_NO_DATA_RESET_MS // 60000))
             machine.reset()
 
